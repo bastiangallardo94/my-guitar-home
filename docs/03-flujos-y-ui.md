@@ -1,0 +1,208 @@
+# 03 · Flujos, pantallas y sistema de diseño
+
+> El prototipo visual e interactivo de esta especificación está en [`design/prototipo.html`](../design/prototipo.html). Es un mockup de alta fidelidad, sin dependencias externas ni backend: los datos son de ejemplo y el audio no suena.
+
+## 1. Principios de experiencia
+
+1. **Limpieza ante todo.** Una sola acción primaria por pantalla, jerarquía tipográfica clara, espacio en blanco generoso y nada de cromado innecesario alrededor del contenido.
+2. **La tab es el centro.** `Buscar`, `Biblioteca`, `Práctica` y `Guitarra` son flujos separados, pero todos convergen en la canción de la biblioteca y en su espacio de práctica.
+3. **La práctica no se interrumpe.** Bucle, velocidad, metrónomo, mezcla de stems, preset de guitarra y medidor de entrada se controlan desde `Práctica`; ir al pedalboard completo es una acción explícita y al volver se conserva la posición.
+4. **Estado siempre visible.** Qué canción está activa, qué fuente suena (stems o MIDI), qué stem está silenciado, qué dispositivo de audio está conectado y cuál es la latencia.
+5. **Mensajes honestos.** Las acciones pesadas muestran progreso, se pueden cancelar y explican qué está pasando; las destructivas piden confirmación; lo que es demo o viene de terceros se etiqueta.
+
+## 2. Arquitectura de información
+
+```
+My Guitar Home
+├── Buscar           catálogo (Songsterr) + biblioteca local, filtros y resultados
+├── Biblioteca       canciones guardadas, estado de audio/stems, progreso
+├── Práctica         visor de tab (alphaTab) + mapa de canción + transporte + mezcla + tarjeta de guitarra
+├── Guitarra         pedalboard, inspector de efecto, afinador, estado del dispositivo
+└── Ajustes          audio, separación de stems, fuentes, apariencia, acerca de
+```
+
+- **Barra lateral fija** (≥ 920 px; en pantallas menores se convierte en barra superior): marca, navegación principal, tarjeta "Ahora en práctica", estado del dispositivo de audio y botones de ayuda (onboarding) y tema.
+- **Rutas por hash** (`#buscar`, `#biblioteca`, `#practica`, `#guitarra`, `#ajustes`) para que cada pantalla sea enlazable y recargable.
+- **Diálogos** (nativos `<dialog>`): Importar tab, confirmación de borrado / limpiar caché, onboarding y "Añadir efecto".
+- **Notificaciones** no críticas: toasts persistentes con botón de cerrar, además de una región viva para lectores de pantalla.
+
+## 3. Sistema de diseño
+
+### Paleta (tokens)
+
+| Token | Claro | Oscuro | Uso |
+| --- | --- | --- | --- |
+| `--bg` | `#f5f1ea` | `#12100d` | Fondo de la app |
+| `--surface` | `#fffdf8` | `#1b1713` | Tarjetas y paneles |
+| `--surface-2` | `#efe9df` | `#241f19` | Controles, pistas, hover suave |
+| `--border` | `#e0d8cb` | `#352e26` | Bordes de 1 px |
+| `--text` | `#221c16` | `#f3ede3` | Texto principal |
+| `--text-2` | `#5f564b` | `#b9ad9f` | Texto secundario (contraste AA) |
+| `--accent-solid` / `--accent-ink` | `#c2410c` / `#ffffff` | `#fb923c` / `#211208` | Botón primario, foco de acción, play |
+| `--accent-soft` / `--accent-text` | `#fbe8da` / `#9a3412` | `#3a2415` / `#fdba74` | Selección, chips, cursor del tab |
+| `--teal-solid` / `--teal-soft` / `--teal-text` | `#0f766e` / `#dff3ee` / `#0b5e58` | `#2dd4bf` / `#12312d` / `#5eead4` | Señal de audio, stems listos, éxito |
+| `--amber-soft` / `--amber-text` | `#fdf0d5` / `#92400e` | `#3a2a12` / `#fcd34d` | Advertencias, estados pendientes |
+| `--danger-solid` / `--danger-soft` / `--danger-text` | `#b91c1c` / `#fbe5e2` / `#991b1b` | `#dc2626` / `#3b1d1b` / `#fca5a5` | Borrar, errores |
+| `--focus` | `#2563eb` | `#93c5fd` | Anillo de foco (`:focus-visible`, 3 px, offset 2 px) |
+
+### Tipografía y forma
+
+- **Inter** (variable): interfaz, textos y controles.
+- **Fraunces** (variable): títulos de pantalla, títulos de canción y cifras editoriales; aporta carácter sin ensuciar la UI.
+- **JetBrains Mono** (variable): números de tablatura, tiempos del transporte, badges y valores numéricos.
+- Radios: 10 px (controles), 16 px (tarjetas), 24 px (tarjetas destacadas / diálogos). Sombras suaves de dos capas. Espaciado base de 4 px.
+- Tema claro y oscuro con el mismo sistema de tokens; por defecto sigue al sistema operativo y se puede forzar en `Ajustes → Apariencia` o con el botón de la barra lateral.
+- Iconografía: SVG en línea, trazo 1,8 px, 24×24; decorativos con `aria-hidden="true"`.
+
+### Componentes base
+
+`Button` (primario, secundario, fantasma, peligro; con icono opcional), `IconButton`, `SegmentedControl`, `Chip`, `Card`, `Field`/`Select`, `Range` (input nativo estilizado con relleno y foco visible), `Switch` (checkbox nativo con `role="switch"`), `Dialog` (nativo, `form method="dialog"`), `Toast`, `Meter` (medidor de nivel), `Knob` (solo lectura en tarjetas de pedal), `SongCover` (portada generada con iniciales y gradiente), `Tabs`.
+
+## 4. Pantallas
+
+### 4.1 Buscar (`#buscar`)
+
+**Objetivo:** encontrar una canción por título/artista, ver qué instrumentos y dificultad tiene, y decidir cómo llevarla a la práctica (abrir si ya está en la biblioteca, importar archivo o abrir la ficha en Songsterr).
+
+- **Cabecera:** eyebrow `EXPLORAR`, `h1` "Buscar tabs", subtítulo con la propuesta de valor.
+- **Panel de búsqueda:** `<search>` con input grande (`type="search"`, atajo `/`), filtros de instrumento (`Todos`, `Guitarra`, `Bajo`, `Batería`) como botones segmentados, select de dificultad (`Todas`, `Fácil 1–2`, `Intermedia 3–5`, `Difícil 6–8`), select de origen (`Todo`, `Mi biblioteca`, `Catálogo`).
+- **Resultados** (lista): portada, título/artista, chips de instrumentos, dificultad, afinación, badge de origen y acciones:
+  - Biblioteca local → **Practicar** (abre `Práctica` con esa canción).
+  - Catálogo → **Ver en Songsterr** (enlace externo en la app real) y **Tengo el archivo…** (abre el diálogo de importación con título/artista precargados).
+- **Columna lateral:** zona de arrastre **"Importar una tab"** (`.gp .gp3–.gp8`, `.musicxml/.mxl`, `.capx`, `.alphatex`), botón "Elegir archivo…" y nota de privacidad ("tus archivos se quedan en tu computador").
+- **Estados:** cargando (skeleton), sin resultados (con botón "Limpiar filtros"), error de red (aviso con reintento; los resultados locales siguen visibles), resultados (contador anunciado con `aria-live="polite"`).
+- **Aviso de fuentes:** banner informativo que explica que el catálogo se usa para buscar y enlazar a Songsterr y que para practicar dentro de la app hay que importar el tab o usar la biblioteca. En el prototipo los datos son ficticios y se rotula como demo.
+
+### 4.2 Biblioteca (`#biblioteca`)
+
+**Objetivo:** ver y administrar las canciones guardadas y entrar a practicar.
+
+- **Cabecera:** `TU MÚSICA` · "Biblioteca" + botón primario **Importar tab**.
+- **Resumen:** 4 tarjetas compactas (canciones, con audio, con stems listos, tiempo practicado).
+- **Filtros:** segmentado (`Todas`, `Con stems`, `Solo tab`, `Por practicar`), búsqueda local y select de orden.
+- **Tarjetas de canción:** portada con badge de estado (`Stems listos` verde, `Separando…` naranja con progreso, `Solo tab` neutro), título, artista, chips de instrumentos, dificultad, barra de progreso ("Progreso 68% · Coro"), última práctica y acciones **Practicar** + **Eliminar** (icono con nombre accesible).
+- **Borrado:** diálogo de confirmación con el nombre de la canción, explicando que se borran tab, audio vinculado y stems generados (el archivo original no se toca), con "Cancelar" enfocado por defecto y "Eliminar" en estilo peligro.
+- **Estados:** vacío (invita a buscar o importar), filtro sin resultados (limpiar filtros).
+
+### 4.3 Práctica (`#practica`) — pantalla central
+
+**Objetivo:** estudiar la tab y tocar encima de la canción sin salir de esta pantalla.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ ← Biblioteca   [cover] Luces de Neón · Los Autopistas     [Abrir pedalboard]     │
+│ Pistas:  (● Guitarra · E standard)  ( Bajo )  ( Batería )                        │
+├───────────────────────────────────────────────┬──────────────────────────────────┤
+│ [Intro] [Verso] [Coro] [Puente]   Verso·C5    │  MEZCLA                 [Stems|MIDI]│
+│ ┌───────────────────────────────────────────┐ │  Fuente: Stems · htdemucs_6s     │
+│ │  Verso   C                 Am             │ │  (Canción completa)(Sin guitarra)│
+│ │  e ───3────0──────────────────────────────│ │  (Solo guitarra)  Mezcla personal│
+│ │  B ───────────────────────────────────────│ │  Voces   [M][S] ────●──── 80     │
+│ │  ...                                      │ │  Batería [M][S] ─────●─── 80     │
+│ │  (cursor resalta la columna actual)       │ │  Bajo    [M][S] ────●──── 80     │
+│ │  ▓                                         │ │  Guitarra[M][S] ───────── 0      │
+│ │  Puente                                   │ │  Guitarra fuera — suena tu guitarra│
+│ └───────────────────────────────────────────┘ │  [Exportar backing (WAV)]        │
+│  ▶  ■  ↻  00:03.2 / 00:16.2  ▬▬▬▬▬▬▬▬▬○────   ├──────────────────────────────────┤
+│  Velocidad ───●─── 0.80× · 94 BPM   [Metrón.] │  TU GUITARRA        ● Conectada   │
+│                                               │  Scarlett 2i2 USB · Canal 1      │
+│                                               │  ▮▮▮▮▮▮▯▯▯▯ (medidor de entrada)  │
+│                                               │  Preset: [Crunch (Mi rig) ▾]     │
+│                                               │  [Abrir pedalboard]              │
+└───────────────────────────────────────────────┴──────────────────────────────────┘
+```
+
+**Cabecera:** enlace "Biblioteca", portada, `h1` con título y artista + origen (`.gp` / Songsterr importado / etc.), botón "Abrir pedalboard". Debajo, selector de pista: una pestaña por pista del tab con su instrumento y afinación (`Guitarra eléctrica · E standard`, `Bajo · E standard 4c`, `Batería · Percusión`); cambiar de pista cambia el contenido del visor (6 cuerdas, 4 cuerdas, 5 líneas de percusión).
+
+**Columna principal:**
+
+1. **Mapa de canción:** botones de sección (`Intro`, `Verso`, `Coro`, `Puente`, …) con su rango de compases; la sección activa se resalta y hacer clic salta a su inicio.
+2. **Visor de tab (alphaTab en la app real):** sistemas de 2 compases con cifras de acorde, números de compás, etiquetas de cuerdas, notas y cursor vertical que sigue la reproducción. Es la única zona con scroll interno (`scrollbar-gutter: stable`) y desplaza suavemente la sección activa. En el prototipo se dibuja una tablatura de ejemplo generada con CSS Grid y el cursor con `requestAnimationFrame`.
+3. **Barra de transporte:**
+   - Play/Pausa (botón circular primario), Detener, Bucle (activo/inactivo, con etiqueta "Bucle: sección actual").
+   - Tiempo actual / total en mono + barra de progreso nativa (`input[type=range]`, etiqueta "Posición de reproducción") con `aria-valuetext` en compases.
+   - Velocidad: slider 0.50×–1.25× (paso 0.05) con lectura "0.80×" y BPM resultante; Metrónomo (toggle). `count-in` y `loop de compases A–B` están planificados como controles de la barra; en el prototipo se omiten para no saturarla.
+
+**Panel derecho — Mezcla:**
+
+- **Selector de fuente:** `Stems` (audio separado de la canción) o `Tab (MIDI)` (síntesis SoundFont de las pistas del tab). Al cambiar de canción: si hay stems listos se usa `Stems`; si no, `Tab (MIDI)`.
+- **Modo Stems:**
+  - Línea de estado: "Separado en este equipo · htdemucs_6s" con puntito verde, o el flujo para obtener stems.
+  - Modos rápidos: **Canción completa**, **Sin guitarra**, **Solo guitarra**; al tocar M/S manualmente pasa a "Mezcla personalizada".
+  - Filas por stem: `Voces`, `Batería`, `Bajo`, `Guitarra`, `Piano`, `Otros`; cada una con botones M (silenciar) y S (solo) con `aria-pressed`, slider de volumen y estado visual de silenciada/solista. La fila de guitarra silenciada muestra "Fuera — suena tu guitarra" cuando hay entrada conectada.
+  - Sin audio vinculado: estado vacío con **Añadir audio** (MP3, FLAC, WAV, OGG, M4A). Con audio pero sin stems: tarjeta "Separar pistas" con el modelo activo, tiempo estimado y botón **Separar pistas**. Durante el trabajo: `<progress>` nativo, porcentaje, tiempo transcurrido y **Cancelar**; al terminar, toast y mezcla disponible.
+  - Botón secundario "Exportar backing (WAV)" (fase posterior; en el prototipo muestra un toast demo).
+- **Modo Tab (MIDI):** nota explicando que suena la síntesis del tab con SoundFont, y filas por pista del tab (Guitarra, Bajo, Batería…) con M/S y volumen.
+
+**Panel derecho — Tu guitarra:**
+
+- Estado de conexión (punto verde + "Conectada" / vacío "Conecta tu guitarra").
+- Dispositivo y canal ("Scarlett 2i2 USB · Canal 1"), medidor de nivel animado, select de preset activo (Clean, Crunch (Mi rig), Lead, Ambient), botón **Abrir pedalboard** y lectura de latencia ida y vuelta.
+
+**Estados:** sin canción activa (invita a ir a Biblioteca), tab sin audio, stems en cola, stems procesando, stems listos, guitarra desconectada, error de carga de tab.
+
+### 4.4 Guitarra (`#guitarra`) — Rig / pedalboard
+
+**Objetivo:** conectar la guitarra, ver la señal y construir/ajustar la cadena de efectos propia.
+
+- **Cabecera:** `ESTUDIO` · "Tu guitarra"; acciones: select de preset, **Guardar preset** y **Añadir efecto** (primario).
+- **Tira de dispositivo:** Entrada (`Scarlett 2i2 USB · Canal 1`), Salida (`Auriculares`), Buffer (`128 muestras · 48 kHz`), Latencia (`6.8 ms ida y vuelta`), CPU (`12 %`); botón "Cambiar dispositivo" que lleva a Ajustes. Los valores de buffer/frecuencia/latencia se actualizan según Ajustes.
+- **Cadena (columna izquierda):** contenedor horizontal desplazable con bloques `IN` y `OUT` en los extremos y tarjetas de pedal entre ellos:
+  - Cabecera del pedal: categoría + switch accesible (`role="switch"`), nombre (botón que selecciona el pedal para el inspector, `aria-pressed`), descripción corta.
+  - Dos perillas de solo lectura con los dos primeros parámetros y su valor.
+  - Botones **mover a la izquierda / derecha** con nombres accesibles ("Mover Overdrive a la izquierda"); deshabilitados en los extremos. El movimiento reordena los nodos existentes del DOM (orden visual = orden de teclado = orden de audio) y anuncia la nueva posición.
+  - Pedal en bypass: atenuado con badge "En bypass". Seleccionado: borde de acento.
+  - Tarjeta final "+ Añadir efecto" que abre el diálogo de catálogo.
+- **Inspector (columna derecha):** nombre del efecto seleccionado, categoría y descripción; switch sincronizado; lista de parámetros con slider nativo, valor y unidad (se aplican en tiempo real); botones "Reiniciar valores" y "Quitar efecto". Sin selección: ayuda breve ("Elige un pedal para ajustar sus parámetros").
+- **Afinador (debajo del inspector):** nota detectada (p. ej. `E2`), desviación en cents (`+3 ¢`) y aguja/medidor. Solo lectura.
+- **Diálogo Añadir efecto:** catálogo de efectos disponibles con nombre, categoría y descripción corta, y botón "Añadir" por efecto; al añadir se cierra, se agrega al final, se selecciona y se anuncia. Catálogo: Noise Gate, Compresor, Overdrive, Distortion, EQ 3 bandas, Chorus, Delay, Reverb, Amp (NAM), Cabinet (IR).
+- **Presets:** Clean, Crunch (Mi rig) — predeterminado, Lead, Ambient. Cambiar de preset reemplaza la cadena (los ids se regeneran). Guardar muestra un toast de confirmación (en la app real abre un diálogo para nombrar/actualizar).
+- **Estados:** cadena vacía, guitarra desconectada (la cadena se puede editar igual; se muestra aviso y CTA a Ajustes), CPU alta (chip de advertencia), efecto con modelo no instalado.
+
+### 4.5 Ajustes (`#ajustes`)
+
+Navegación interna por secciones ancladas + columna de contenido:
+
+1. **Audio:** salida, entrada (canales disponibles), frecuencia de muestreo (44.1/48/96 kHz), tamaño de buffer (64–1024) con **latencia estimada ida y vuelta** calculada en vivo, toggles "Monitoreo de entrada" y "Compensación automática de latencia", botón "Probar audio". Nota sobre hosts nativos por SO y ASIO opcional.
+2. **Separación de stems:** tres tarjetas de modelo con radio (Equilibrado · htdemucs_6s; Máxima calidad · BS-RoFormer SW; Solo guitarra · Mel-RoFormer Guitar), mostrando pistas, tiempo estimado, tamaño, licencia y calidad; estado de GPU ("No detectada — se usará CPU"), uso de disco, botón "Borrar caché de stems" (confirmación → elimina los stems generados y actualiza la biblioteca) y "Abrir carpeta de datos".
+3. **Tabs y fuentes:** formatos soportados (Guitar Pro 3–8, MusicXML/MXL, Capella, alphaTex), motor (alphaTab 1.9, MPL-2.0), catálogo Songsterr (solo búsqueda + enlace), toggle "Abrir enlaces de Songsterr en el navegador".
+4. **Apariencia:** tema (Sistema / Claro / Oscuro) funcional, idioma (Español; preparado para i18n).
+5. **Acerca de:** versión "0.0.0 · fase de planificación", privacidad local, resumen de licencias (alphaTab MPL-2.0, Signalsmith Stretch MIT, cpal MIT/Apache, modelos con licencia propia), botón "Repetir configuración inicial".
+
+### 4.6 Diálogos
+
+- **Onboarding (3 pasos):** (1) Bienvenida y las tres capacidades; (2) Conecta tu guitarra: salida, entrada (interfaz USB recomendada vs. micrófono), resumen de latencia estimada; (3) Todo listo: "Importar mi primera tab" o "Buscar una canción". Barra de progreso "Paso 1 de 3", botones Atrás/Siguiente, cierre visible (×), `Esc` funciona. No se muestra automáticamente al cargar el prototipo; se abre desde el botón de ayuda de la barra lateral o desde Ajustes.
+- **Importar tab:** zona de arrastre + selector de archivo real (`accept` con extensiones de tabs), nombre de archivo elegido, campos Título y Artista editables, resumen de pistas detectadas (simulado), Cancelar / **Añadir a la biblioteca**. Al confirmar se crea una canción nueva en la biblioteca.
+- **Confirmación genérica:** título, explicación, Cancelar (foco inicial) y acción (peligro si borra).
+
+## 5. Atajos de teclado
+
+| Atajo | Acción | Contexto |
+| --- | --- | --- |
+| `/` | Enfocar la búsqueda y ir a Buscar (si no se está escribiendo en un campo) | Global |
+| `Espacio` | Reproducir / pausar | Práctica, cuando el foco no está en un control |
+| `L` | Activar / desactivar bucle | Práctica |
+| `M` | Activar / desactivar metrónomo | Práctica |
+| `Esc` | Cerrar diálogos / popovers (nativo) | Diálogos |
+| `Tab` / `Shift+Tab` | Navegación secuencial lógica; en la cadena de efectos el orden del DOM coincide con el visual | Global |
+
+## 6. Accesibilidad y movimiento
+
+- Enlace "Saltar al contenido", landmarks (`nav`, `main`, `aside`), un solo `h1` por vista, jerarquía de encabezados sin saltos, listas semánticas.
+- Controles nativos (`button`, `a`, `input[type=search/range/checkbox]`, `select`, `dialog`, `details`, `progress`); `aria-pressed` en toggles y segmentados; nombres accesibles en botones de icono; `aria-label`/`<label>` explícitos para sliders y selects.
+- Foco visible con `:focus-visible` (outline 3 px, offset 2 px) en todos los elementos interactivos; al cambiar de vista el foco pasa al `h1` de la nueva vista y el título del documento se actualiza.
+- Región viva `polite` para contadores de resultados y toasts; los cambios de sección durante la reproducción no se anuncian en cada compás.
+- Objetivos táctiles ≥ 24×24 px; contraste de texto AA; no se usa solo color para estados (siempre texto/icono).
+- `prefers-reduced-motion`: sin animaciones de cursor, scroll suave ni transiciones; el medidor y el afinador quedan estáticos.
+- El prototipo sigue las guías de **Modern Web Guidance** para HTML semántico, layout, accesibilidad, sliders nativos, diálogos, drag/reordenamiento accesible, toasts y navegación.
+
+## 7. Qué validar con el prototipo
+
+1. ¿La navegación (`Buscar · Biblioteca · Práctica · Guitarra · Ajustes`) y el protagonismo de la tab convencen?
+2. ¿El flujo **Buscar → importar → Biblioteca → Práctica** se entiende sin explicación?
+3. En `Práctica`: ¿se distingue bien fuente **Stems vs Tab (MIDI)**, los modos **Sin guitarra / Solo guitarra** y la mezcla manual?
+4. ¿El flujo **Añadir audio → Separar pistas → Sin guitarra → tocar encima** es claro (probar con "Río de Barro" o "Pulso")?
+5. ¿El **pedalboard** horizontal con inspector y botones de reordenar se siente cómodo? ¿Faltan efectos prioritarios?
+6. ¿Los ajustes de audio (buffer/latencia) y de modelos de stems comunican bien las compensaciones (calidad vs tiempo vs licencia)?
+7. ¿La estética (paleta cálida, Fraunces + Inter + JetBrains Mono, modo claro/oscuro) es la dirección correcta?
+8. ¿Qué sobra o falta antes de pasar a la Fase 0?
