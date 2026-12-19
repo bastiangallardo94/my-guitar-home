@@ -1400,6 +1400,17 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           </div>
 
           <div className="card transport" aria-label="Controles de reproducción">
+            <span className="sr-only" role="status" aria-live="polite">
+              {loading
+                ? 'Cargando tablatura'
+                : synthBusy
+                  ? 'Sintetizando pista'
+                  : countingIn
+                    ? 'Cuenta atrás'
+                    : playing
+                      ? 'Reproduciendo'
+                      : 'Detenido'}
+            </span>
             <div className="transport-row">
               <div className="transport-buttons">
                 <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>

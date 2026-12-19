@@ -76,9 +76,10 @@ export default function App() {
         Saltar al contenido
       </a>
       <header className="topbar">
-        <button type="button" className="brand" onClick={() => setView('biblioteca')} aria-label="My Guitar Home, ir a Biblioteca">
+        <button type="button" className="brand" onClick={() => setView('biblioteca')}>
           <span className="brand-mark" aria-hidden="true">♪</span>
           <span className="brand-text"><strong>My Guitar</strong><span>Home</span></span>
+          <span className="sr-only">— ir a Biblioteca</span>
         </button>
         <nav className="top-nav" aria-label="Principal">
           <ul className="nav-list">
@@ -100,8 +101,9 @@ export default function App() {
         <div className="top-spacer" />
         <div className="top-tools">
           {practiceSong && (
-            <button type="button" className="now-chip" onClick={() => setView('practica')} aria-label="Ir a Práctica">
+            <button type="button" className="now-chip" onClick={() => setView('practica')}>
               <span className="now-chip-text"><strong>{practiceSong.title}</strong><small>{practiceSong.artist || 'Artista desconocido'}</small></span>
+              <span className="sr-only">— Ir a Práctica</span>
             </button>
           )}
           <button type="button" className={`icon-btn ${view === 'ajustes' ? 'is-active' : ''}`} onClick={() => setView('ajustes')} aria-label="Ajustes" title="Ajustes">⚙</button>
