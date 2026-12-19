@@ -2,21 +2,34 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import {
   EFFECT_DEFS,
-  EFFECT_TYPES,
+  PEDAL_THEMES,
   RIG_PRESETS,
+  effectsForTheme,
   formatParam,
   loadStoredRig,
   makeNode,
   nodesFromPreset,
+  pedalArtSrc,
   storeRig,
+  themeForPreset,
   toFxSpecs,
   type EffectType,
+  type PedalThemeId,
   type RigNode,
 } from '../lib/rig';
 import { loadAudioPrefs, storeAudioPrefs } from '../lib/audioPrefs';
-import type { AudioDevices, EngineInfo, Levels } from '../types';
+import type { AudioDevices, EngineInfo, Levels, LoadedExtra, TunerStatus } from '../types';
 
 const BAR_COUNT = 22;
+const EMPTY_TUNER: TunerStatus = {
+  active: false,
+  frequency: 0,
+  note: '',
+  octave: 0,
+  cents: 0,
+  level: 0,
+  confidence: 0,
+};
 
 function Meter({ value, label }: { value: number; label: string }) {
   const active = Math.round(Math.max(0, Math.min(1, value)) * BAR_COUNT);
@@ -37,8 +50,13 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   const initialPrefs = useMemo(() => loadAudioPrefs(), []);
   const [presetName, setPresetName] = useState(initialRig.presetName);
   const [nodes, setNodes] = useState<RigNode[]>(initialRig.nodes);
+  const [theme, setTheme] = useState<PedalThemeId>(initialRig.theme);
   const [selectedId, setSelectedId] = useState<string | null>(initialRig.nodes[0]?.id ?? null);
-  const [addType, setAddType] = useState<EffectType>('drive');
+  const allowedTypes = useMemo(() => effectsForTheme(theme), [theme]);
+  const [addType, setAddType] = useState<EffectType>(() => {
+    const allowed = effectsForTheme(initialRig.theme);
+    return allowed.includes('drive') ? 'drive' : allowed[0];
+  });
 
   const [devices, setDevices] = useState<AudioDevices | null>(null);
   const [input, setInput] = useState(initialPrefs.input);
@@ -48,16 +66,24 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   const [running, setRunning] = useState(false);
   const [info, setInfo] = useState<EngineInfo | null>(null);
   const [levels, setLevels] = useState<Levels>({ input: 0, output: 0 });
+  const [tuner, setTuner] = useState<TunerStatus>(EMPTY_TUNER);
+  const [fxModels, setFxModels] = useState<Record<string, LoadedExtra>>({});
+  const [modelBusy, setModelBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const runningRef = useRef(false);
+  const modelInputRef = useRef<HTMLInputElement>(null);
 
   const selected = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
 
   /* Persistencia y sincronización inicial con el backend */
   useEffect(() => {
-    storeRig({ presetName, nodes });
-  }, [presetName, nodes]);
+    storeRig({ presetName, nodes, theme });
+  }, [presetName, nodes, theme]);
+
+  useEffect(() => {
+    if (!allowedTypes.includes(addType)) setAddType(allowedTypes[0]);
+  }, [allowedTypes, addType]);
 
   useEffect(() => {
     storeAudioPrefs({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100 });
@@ -67,9 +93,16 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
     let cancelled = false;
     (async () => {
       try {
-        const [dev, status] = await Promise.all([api.listAudioDevices(), api.audioStatus()]);
+        const [dev, status, models] = await Promise.all([
+          api.listAudioDevices(),
+          api.audioStatus(),
+          api.listFxModels().catch(() => [] as LoadedExtra[]),
+        ]);
         if (cancelled) return;
         setDevices(dev);
+        const map: Record<string, LoadedExtra> = {};
+        for (const m of models) map[m.id] = m;
+        setFxModels(map);
         const saved = loadAudioPrefs();
         const pick = (savedName: string, list: string[], fallback?: string | null) => {
           if (savedName && (list.includes(savedName) || savedName.toLowerCase().includes('default'))) return savedName;
@@ -96,7 +129,10 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
 
   useEffect(() => {
     runningRef.current = running;
-    if (!running) return;
+    if (!running) {
+      setTuner(EMPTY_TUNER);
+      return;
+    }
     const id = window.setInterval(async () => {
       try {
         const v = await api.audioLevels();
@@ -108,7 +144,17 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
         /* noop */
       }
     }, 70);
-    return () => window.clearInterval(id);
+    const tunerId = window.setInterval(async () => {
+      try {
+        setTuner(await api.tunerStatus());
+      } catch {
+        /* noop */
+      }
+    }, 160);
+    return () => {
+      window.clearInterval(id);
+      window.clearInterval(tunerId);
+    };
   }, [running]);
 
   useEffect(() => {
@@ -130,6 +176,8 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
     setSelectedId(next[0]?.id ?? null);
     setNodes(next);
     setPresetName(name);
+    const presetTheme = themeForPreset(name);
+    if (presetTheme) setTheme(presetTheme);
     api.setFxChain(toFxSpecs(next)).catch((err) => setError(`No se pudo aplicar el preset: ${String(err)}`));
   }
 
@@ -141,6 +189,13 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   }
 
   function removeEffect(id: string) {
+    setFxModels((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    void api.removeFxModel(id).catch(() => undefined);
     applyNodes(nodes.filter((n) => n.id !== id));
   }
 
@@ -161,6 +216,42 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   function changeParam(id: string, key: string, value: number) {
     setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, params: { ...n.params, [key]: value } } : n)));
     api.setFxParam(id, key, value).catch((err) => setError(`No se pudo aplicar el parámetro: ${String(err)}`));
+  }
+
+  async function handleModelFile(files: FileList | null) {
+    const file = files?.[0];
+    const node = selected;
+    if (!file || !node || (node.type !== 'nam' && node.type !== 'ir')) return;
+    setModelBusy(true);
+    setError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const info =
+        node.type === 'nam'
+          ? await api.loadFxNam(node.id, file.name, bytes)
+          : await api.loadFxIr(node.id, file.name, bytes);
+      setFxModels((prev) => ({ ...prev, [node.id]: info }));
+      onNotify(node.type === 'nam' ? `Modelo NAM cargado: ${info.name}` : `IR cargado: ${info.name}`);
+    } catch (err) {
+      setError(`No se pudo cargar el archivo: ${String(err)}`);
+    } finally {
+      setModelBusy(false);
+      if (modelInputRef.current) modelInputRef.current.value = '';
+    }
+  }
+
+  async function removeModel(nodeId: string) {
+    try {
+      await api.removeFxModel(nodeId);
+      setFxModels((prev) => {
+        const copy = { ...prev };
+        delete copy[nodeId];
+        return copy;
+      });
+      onNotify('Modelo quitado.');
+    } catch (err) {
+      setError(`No se pudo quitar el modelo: ${String(err)}`);
+    }
   }
 
   function changeInputGain(value: number) {
@@ -197,8 +288,13 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
     }
     setRunning(false);
     setLevels({ input: 0, output: 0 });
+    setTuner(EMPTY_TUNER);
     setInfo((prev) => (prev ? { ...prev, running: false } : prev));
   }
+
+  const selectedModel = selected ? fxModels[selected.id] : undefined;
+  const tunerCents = Math.max(-50, Math.min(50, tuner.cents));
+  const tunerLabel = tuner.active ? `${tuner.note}${tuner.octave}` : '—';
 
   return (
     <div className="view-inner">
@@ -206,7 +302,7 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
         <div>
           <span className="eyebrow">Estudio</span>
           <h1>Tu guitarra</h1>
-          <p className="subtitle">Motor de audio nativo (CPAL) con tu pedalboard en tiempo real: la señal de tu guitarra entra, pasa por la cadena de efectos DSP y sale por tu dispositivo de salida.</p>
+          <p className="subtitle">Motor de audio nativo (CPAL) con tu pedalboard en tiempo real: la señal de tu guitarra entra, pasa por la cadena de efectos DSP (incluidos modelos NAM e IR reales) y sale por tu dispositivo de salida.</p>
         </div>
       </header>
 
@@ -263,12 +359,28 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
               <Meter value={levels.input} label="Entrada" />
               <Meter value={levels.output} label="Salida" />
             </div>
+            <div className="tuner" aria-label="Afinador">
+              <div className="tuner-note" title="Nota detectada">{tunerLabel}</div>
+              <div className="tuner-body">
+                <div className="tuner-scale" aria-hidden="true">
+                  <span className="tuner-center" />
+                  <span className="tuner-needle" style={{ left: `${50 + tunerCents}%` }} />
+                </div>
+                <span className="hint">
+                  {tuner.active
+                    ? `${tuner.cents >= 0 ? '+' : ''}${tuner.cents.toFixed(0)} cents · ${tuner.frequency.toFixed(1)} Hz · A4 = 440 Hz`
+                    : running
+                      ? 'Afinador: toca una cuerda…'
+                      : 'Afinador: inicia el motor para afinar'}
+                </span>
+              </div>
+            </div>
             <p className="hint">Usa auriculares para evitar acoples. Si no escuchas nada, revisa que la interfaz y la salida usen la misma frecuencia y que el monitoreo directo de la Scarlett no esté duplicando la señal.</p>
           </div>
         </div>
       </section>
 
-      <div className="rig-grid board-layout">
+      <div className="rig-grid board-layout" data-pedal-theme={theme}>
         <section className="card rig-card board-card" aria-labelledby="fx-title">
           <div className="board-head">
             <div>
@@ -276,6 +388,16 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
               <p className="hint">Señal en serie: entrada → pedales → salida. Los cambios se aplican en tiempo real al motor.</p>
             </div>
             <div className="board-tools">
+              <label className="tool-label" htmlFor="rig-theme">Tema</label>
+              <select
+                id="rig-theme"
+                className="select select-sm"
+                value={theme}
+                onChange={(e) => setTheme(e.target.value as PedalThemeId)}
+                title={PEDAL_THEMES.find((t) => t.id === theme)?.desc}
+              >
+                {PEDAL_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
               <label className="tool-label" htmlFor="rig-preset">Preset</label>
               <select id="rig-preset" className="select select-sm" value={RIG_PRESETS.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
                 {!RIG_PRESETS.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
@@ -283,7 +405,7 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
               </select>
               <label className="tool-label" htmlFor="rig-add">Añadir</label>
               <select id="rig-add" className="select select-sm" value={addType} onChange={(e) => setAddType(e.target.value as EffectType)}>
-                {EFFECT_TYPES.map((t) => <option key={t} value={t}>{EFFECT_DEFS[t].name}</option>)}
+                {allowedTypes.map((t) => <option key={t} value={t}>{EFFECT_DEFS[t].name}</option>)}
               </select>
               <button type="button" className="btn btn-primary btn-sm" onClick={addEffect}>+ Añadir</button>
             </div>
@@ -308,11 +430,11 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
                         </label>
                       </div>
                       <button type="button" className="pedal-name" aria-pressed={isSel} onClick={() => setSelectedId(node.id)}>{def.name}</button>
-                      <img className="pedal-art" src={`/img/pedals/${node.type}.svg`} alt="" width="104" height="62" loading="lazy" />
+                      <img className="pedal-art" src={pedalArtSrc(node.type, theme)} alt="" width="104" height="62" loading="lazy" />
                       <p className="pedal-summary">
                         {def.params.slice(0, 2).map((p) => `${p.label} ${formatParam(node.params[p.key] ?? p.default, p)}`).join(' · ')}
                       </p>
-                      <span className="pedal-status">{node.enabled ? '' : 'En bypass'}</span>
+                      <span className="pedal-status">{node.enabled ? (fxModels[node.id] ? 'Modelo cargado' : '') : 'En bypass'}</span>
                       <div className="pedal-move">
                         <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} aria-label={`Mover ${def.name} a la izquierda`} onClick={() => moveEffect(node.id, -1)}>←</button>
                         <span className="move-pos">{i + 1}/{nodes.length}</span>
@@ -325,13 +447,14 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
             )}
             <div className="chain-end" aria-hidden="true"><strong>OUT</strong><small>Salida</small></div>
           </div>
-          <p className="hint">Haz clic en el nombre de un pedal para ajustar sus parámetros. Usa ← → para reordenar; el motor recibe los cambios al instante.</p>
+          <p className="hint">Haz clic en el nombre de un pedal para ajustar sus parámetros. Usa ← → para reordenar; el motor recibe los cambios al instante. Cambiar de tema solo cambia la piel y el catálogo de efectos firma, nunca tu cadena.</p>
         </section>
 
         <aside className="card rig-card inspector" aria-label="Inspector del pedal seleccionado">
           {selected ? (
             (() => {
               const def = EFFECT_DEFS[selected.type];
+              const isModelEffect = selected.type === 'nam' || selected.type === 'ir';
               return (
                 <>
                   <div className="inspector-top">
@@ -341,11 +464,50 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
                       <span className="switch-track" aria-hidden="true" />
                     </label>
                   </div>
-                  <img className="inspector-art" src={`/img/pedals/${selected.type}.svg`} alt="" width="160" height="122" loading="lazy" />
+                  <img className="inspector-art" src={pedalArtSrc(selected.type, theme)} alt="" width="160" height="122" loading="lazy" />
                   <div>
                     <h2>{def.name}</h2>
                     <p className="hint">{def.desc}</p>
                   </div>
+                  {isModelEffect && (
+                    <div className="model-loader">
+                      <input
+                        ref={modelInputRef}
+                        type="file"
+                        accept={selected.type === 'nam' ? '.nam,application/json' : '.wav,audio/wav,audio/x-wav'}
+                        hidden
+                        onChange={(e) => void handleModelFile(e.target.files)}
+                      />
+                      {selectedModel ? (
+                        <>
+                          <div className="model-meta">
+                            <strong>{selectedModel.name}</strong>
+                            <small>{selectedModel.fileName}</small>
+                            <span className="hint">{selectedModel.detail}</span>
+                          </div>
+                          <div className="rig-actions">
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
+                              {modelBusy ? 'Cargando…' : 'Cambiar archivo'}
+                            </button>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void removeModel(selected.id)}>
+                              Quitar modelo
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="hint">
+                            {selected.type === 'nam'
+                              ? 'Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).'
+                              : 'Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).'}
+                          </p>
+                          <button type="button" className="btn btn-primary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
+                            {modelBusy ? 'Cargando…' : selected.type === 'nam' ? 'Cargar modelo .nam' : 'Cargar IR .wav'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <div className="params">
                     {def.params.map((param) => {
                       const value = selected.params[param.key] ?? param.default;

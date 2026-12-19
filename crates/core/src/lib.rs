@@ -84,7 +84,17 @@ pub struct StemSetRecord {
     pub stems: Vec<StemInfo>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxModelRecord {
+    pub node_id: String,
+    pub kind: String,
+    pub file_name: String,
+    pub rel_path: String,
+}
+
 mod stems;
+pub mod synth;
 pub use stems::{StemConfig, StemJobStatus, StemManager};
 
 fn now_ms() -> i64 {
@@ -205,6 +215,13 @@ impl Library {
                 kind TEXT NOT NULL,
                 file_name TEXT NOT NULL,
                 PRIMARY KEY (song_id, kind)
+            );
+            CREATE TABLE IF NOT EXISTS fx_models (
+                node_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                rel_path TEXT NOT NULL,
+                created_at INTEGER NOT NULL
             );",
         )
         .map_err(|e| e.to_string())
@@ -448,6 +465,88 @@ impl Library {
         conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
             .map_err(|e| e.to_string())?;
         let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
+        Ok(())
+    }
+
+    /* ---------------------- Modelos NAM / IR del rig ---------------------- */
+
+    pub fn save_fx_model(
+        &self,
+        node_id: &str,
+        kind: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        if node_id.trim().is_empty() {
+            return Err("Id de nodo inválido.".into());
+        }
+        let safe_name = sanitize_file_name(file_name, if kind == "ir" { "wav" } else { "nam" });
+        let folder = self.data_dir.join("fx").join(node_id);
+        if folder.exists() {
+            let _ = fs::remove_dir_all(&folder);
+        }
+        fs::create_dir_all(&folder).map_err(|e| format!("No se pudo guardar el modelo: {e}"))?;
+        let path = folder.join(&safe_name);
+        fs::write(&path, bytes).map_err(|e| format!("No se pudo escribir el modelo: {e}"))?;
+        let rel = format!("fx/{node_id}/{safe_name}");
+        let conn = self.connect()?;
+        conn.execute(
+            "INSERT INTO fx_models (node_id, kind, file_name, rel_path, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(node_id) DO UPDATE SET kind = excluded.kind, file_name = excluded.file_name,
+               rel_path = excluded.rel_path, created_at = excluded.created_at",
+            params![node_id, kind, safe_name, rel, now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_fx_models(&self) -> Result<Vec<FxModelRecord>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare("SELECT node_id, kind, file_name, rel_path FROM fx_models ORDER BY created_at")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(FxModelRecord {
+                    node_id: row.get(0)?,
+                    kind: row.get(1)?,
+                    file_name: row.get(2)?,
+                    rel_path: row.get(3)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn read_fx_model(&self, node_id: &str) -> Result<Option<(FxModelRecord, Vec<u8>)>, String> {
+        let conn = self.connect()?;
+        let rec: Option<FxModelRecord> = conn
+            .query_row(
+                "SELECT node_id, kind, file_name, rel_path FROM fx_models WHERE node_id = ?1",
+                params![node_id],
+                |row| {
+                    Ok(FxModelRecord {
+                        node_id: row.get(0)?,
+                        kind: row.get(1)?,
+                        file_name: row.get(2)?,
+                        rel_path: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(rec) = rec else { return Ok(None) };
+        let bytes = fs::read(self.data_dir.join(&rec.rel_path))
+            .map_err(|e| format!("No se pudo leer el modelo guardado: {e}"))?;
+        Ok(Some((rec, bytes)))
+    }
+
+    pub fn remove_fx_model(&self, node_id: &str) -> Result<(), String> {
+        let conn = self.connect()?;
+        conn.execute("DELETE FROM fx_models WHERE node_id = ?1", params![node_id])
+            .map_err(|e| e.to_string())?;
+        let _ = fs::remove_dir_all(self.data_dir.join("fx").join(node_id));
         Ok(())
     }
 
@@ -1028,6 +1127,27 @@ mod tests {
         lib.remove_audio(&song.id).expect("remove");
         assert!(!work.exists());
         assert!(lib.audio_info(&song.id).expect("info2").is_none());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fx_models_roundtrip() {
+        let dir = temp_dir();
+        let lib = Library::new(dir.clone()).expect("library");
+        lib.save_fx_model("node-1", "nam", "mi amp.nam", b"{\"a\":1}")
+            .expect("save");
+        lib.save_fx_model("node-2", "ir", "cab.wav", b"RIFF")
+            .expect("save2");
+        let list = lib.list_fx_models().expect("list");
+        assert_eq!(list.len(), 2);
+        let (rec, bytes) = lib.read_fx_model("node-1").expect("read").expect("some");
+        assert_eq!(rec.kind, "nam");
+        assert_eq!(rec.file_name, "mi_amp.nam");
+        assert_eq!(bytes, b"{\"a\":1}");
+        assert_eq!(rec.rel_path, "fx/node-1/mi_amp.nam");
+        lib.remove_fx_model("node-1").expect("remove");
+        assert!(lib.read_fx_model("node-1").expect("read2").is_none());
+        assert_eq!(lib.list_fx_models().expect("list2").len(), 1);
         let _ = fs::remove_dir_all(dir);
     }
 }

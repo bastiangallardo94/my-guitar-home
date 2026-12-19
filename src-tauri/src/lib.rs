@@ -1,4 +1,6 @@
-use mgh_audio::{AudioEngine, EngineInfo, FxNodeSpec, Levels, PlayerInfo};
+use mgh_audio::{
+    AudioEngine, EngineInfo, FxNodeSpec, Levels, LoadedExtra, PlayerInfo, TunerStatus,
+};
 use mgh_core::{
     AudioInfo, CatalogSong, ImportTabInput, Library, Song, StemConfig, StemJobStatus, StemManager,
     TabData,
@@ -41,15 +43,22 @@ fn percent_decode(input: &str) -> String {
 }
 
 /// Localiza el entorno Python del worker de stems: en desarrollo vive en
-/// `worker/.venv`; se puede sobrescribir con MGH_WORKER_DIR, MGH_WORKER_PYTHON
-/// o MGH_MODELS_DIR.
-fn resolve_worker_config() -> StemConfig {
+/// `worker/.venv`; en builds empaquetados el script se busca en los recursos.
+/// Se puede sobrescribir con MGH_WORKER_DIR, MGH_WORKER_PYTHON o MGH_MODELS_DIR.
+fn resolve_worker_config(app: Option<&tauri::AppHandle>) -> StemConfig {
     let repo_worker = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("worker");
-    let worker_dir = std::env::var_os("MGH_WORKER_DIR")
-        .map(PathBuf::from)
-        .unwrap_or(repo_worker);
+    let resource_worker = app
+        .and_then(|a| a.path().resource_dir().ok())
+        .map(|dir| dir.join("worker"));
+    let worker_dir = if let Some(dir) = std::env::var_os("MGH_WORKER_DIR") {
+        PathBuf::from(dir)
+    } else if repo_worker.join("mgh_worker.py").exists() {
+        repo_worker
+    } else {
+        resource_worker.unwrap_or(repo_worker)
+    };
     let script = worker_dir.join("mgh_worker.py");
     let default_python = if cfg!(windows) {
         worker_dir.join(".venv").join("Scripts").join("python.exe")
@@ -59,14 +68,45 @@ fn resolve_worker_config() -> StemConfig {
     let python = std::env::var_os("MGH_WORKER_PYTHON")
         .map(PathBuf::from)
         .unwrap_or(default_python);
-    let models_dir = std::env::var_os("MGH_MODELS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| worker_dir.join("models"));
+    let models_dir = if let Some(dir) = std::env::var_os("MGH_MODELS_DIR") {
+        PathBuf::from(dir)
+    } else if let Some(repo) = worker_dir
+        .join("models")
+        .exists()
+        .then(|| worker_dir.join("models"))
+    {
+        repo
+    } else {
+        app.and_then(|a| a.path().app_data_dir().ok())
+            .map(|dir| dir.join("models"))
+            .unwrap_or_else(|| worker_dir.join("models"))
+    };
     StemConfig {
         python,
         script,
         models_dir,
     }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StemModelStatus {
+    id: String,
+    name: String,
+    license: String,
+    installed: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkerStatus {
+    python_path: String,
+    python_ready: bool,
+    script_path: String,
+    script_ready: bool,
+    models_dir: String,
+    models: Vec<StemModelStatus>,
+    hint: String,
 }
 
 #[tauri::command]
@@ -275,6 +315,209 @@ fn set_stem_speed(state: State<AppState>, speed: f32) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn tuner_status(state: State<AppState>) -> TunerStatus {
+    state.audio.tuner_status()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TabSynthInfo {
+    duration_ms: i64,
+    frames: i64,
+    sample_rate: u32,
+    cached: bool,
+    render_ms: i64,
+    track: u32,
+}
+
+fn resolve_soundfont(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("MGH_SOUNDFONT") {
+        let path = PathBuf::from(path);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("public")
+        .join("soundfont")
+        .join("sonivox.sf2");
+    if repo.exists() {
+        return Some(repo);
+    }
+    app.path()
+        .resource_dir()
+        .ok()
+        .map(|dir| dir.join("soundfont").join("sonivox.sf2"))
+        .filter(|path| path.exists())
+}
+
+#[tauri::command]
+async fn render_tab_synth(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    request: Request<'_>,
+) -> Result<TabSynthInfo, String> {
+    let headers = request.headers();
+    let song_id = headers
+        .get("x-song-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .ok_or_else(|| "Falta la cabecera x-song-id.".to_string())?;
+    let track: u32 = headers
+        .get("x-track-index")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.to_vec(),
+        InvokeBody::Json(_) => {
+            return Err("Se esperaba el MIDI como cuerpo binario de la petición.".into())
+        }
+    };
+    let valid_song = state
+        .library
+        .list_songs()
+        .map(|list| list.iter().any(|s| s.id == song_id))
+        .unwrap_or(false);
+    if !valid_song {
+        return Err("Canción no encontrada.".into());
+    }
+    let soundfont = resolve_soundfont(&app)
+        .ok_or_else(|| "No se encontró el SoundFont sonivox.sf2.".to_string())?;
+    let out_wav = state
+        .library
+        .data_dir()
+        .join("synth")
+        .join(&song_id)
+        .join(format!("track-{track}.wav"));
+    let out_wav_clone = out_wav.clone();
+    let sf_clone = soundfont;
+    let render = tauri::async_runtime::spawn_blocking(move || {
+        mgh_core::synth::render_midi_to_wav(&bytes, &sf_clone, &out_wav_clone, 44100)
+    })
+    .await
+    .map_err(|e| format!("La síntesis nativa falló: {e}"))??;
+    state.audio.reset_stem_mix();
+    state
+        .audio
+        .load_stems(&[("instrumental".to_string(), out_wav)])?;
+    Ok(TabSynthInfo {
+        duration_ms: render.duration_ms,
+        frames: render.frames,
+        sample_rate: render.sample_rate,
+        cached: render.cached,
+        render_ms: render.render_ms,
+        track,
+    })
+}
+
+#[tauri::command]
+fn worker_status(app: tauri::AppHandle) -> WorkerStatus {
+    let config = resolve_worker_config(Some(&app));
+    let python_ready = config.python.exists();
+    let script_ready = config.script.exists();
+    let models = [
+        ("htdemucs_6s", "Equilibrado · htdemucs_6s (6 pistas)"),
+        ("htdemucs", "Rápido · htdemucs (4 pistas)"),
+    ]
+    .into_iter()
+    .map(|(id, name)| StemModelStatus {
+        id: id.to_string(),
+        name: name.to_string(),
+        license: "Demucs v4 · código MIT · pesos solo uso científico según su autor".into(),
+        installed: config.models_dir.join(format!("{id}.yaml")).exists(),
+    })
+    .collect();
+    let hint = if !script_ready {
+        "No se encontró worker/mgh_worker.py. En desarrollo debe existir junto al repo; en un paquete, en sus recursos."
+            .to_string()
+    } else if !python_ready {
+        "Falta el entorno Python del worker. Ejecuta: cd worker && ./setup.sh (requiere uv y ffmpeg)."
+            .to_string()
+    } else {
+        "Worker listo. Los modelos se descargan la primera vez que separes pistas (necesita internet)."
+            .to_string()
+    };
+    WorkerStatus {
+        python_path: config.python.display().to_string(),
+        python_ready,
+        script_path: config.script.display().to_string(),
+        script_ready,
+        models_dir: config.models_dir.display().to_string(),
+        models,
+        hint,
+    }
+}
+
+fn model_upload_parts<'a>(request: &'a Request<'_>) -> Result<(String, String, &'a [u8]), String> {
+    let headers = request.headers();
+    let node_id = headers
+        .get("x-node-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .ok_or_else(|| "Falta la cabecera x-node-id.".to_string())?;
+    let file_name = headers
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .ok_or_else(|| "Falta la cabecera x-file-name.".to_string())?;
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.as_slice(),
+        InvokeBody::Json(_) => {
+            return Err("Se esperaba el modelo como cuerpo binario de la petición.".into())
+        }
+    };
+    Ok((node_id, file_name, bytes))
+}
+
+#[tauri::command]
+fn load_fx_nam(state: State<AppState>, request: Request<'_>) -> Result<LoadedExtra, String> {
+    let (node_id, file_name, bytes) = model_upload_parts(&request)?;
+    let info = state.audio.load_nam_model(&node_id, &file_name, bytes)?;
+    state
+        .library
+        .save_fx_model(&node_id, "nam", &file_name, bytes)?;
+    Ok(info)
+}
+
+#[tauri::command]
+fn load_fx_ir(state: State<AppState>, request: Request<'_>) -> Result<LoadedExtra, String> {
+    let (node_id, file_name, bytes) = model_upload_parts(&request)?;
+    let info = state.audio.load_ir_model(&node_id, &file_name, bytes)?;
+    state
+        .library
+        .save_fx_model(&node_id, "ir", &file_name, bytes)?;
+    Ok(info)
+}
+
+#[tauri::command]
+fn list_fx_models(state: State<AppState>) -> Result<Vec<LoadedExtra>, String> {
+    let records = state.library.list_fx_models()?;
+    Ok(records
+        .into_iter()
+        .map(|rec| {
+            state
+                .audio
+                .fx_extra_info(&rec.node_id)
+                .unwrap_or(LoadedExtra {
+                    id: rec.node_id,
+                    kind: rec.kind,
+                    file_name: rec.file_name.clone(),
+                    name: rec.file_name,
+                    detail: "Modelo guardado (se cargará al reiniciar la app)".into(),
+                })
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn remove_fx_model(state: State<AppState>, node_id: String) -> Result<(), String> {
+    state.audio.clear_fx_extra(&node_id)?;
+    state.library.remove_fx_model(&node_id)
+}
+
+#[tauri::command]
 fn app_info() -> serde_json::Value {
     serde_json::json!({
         "name": "My Guitar Home",
@@ -290,10 +533,26 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let library = Library::new(data_dir)?;
-            let stems = StemManager::new(library.clone(), resolve_worker_config());
+            let audio = AudioEngine::new();
+            if let Ok(records) = library.list_fx_models() {
+                for rec in records {
+                    if let Ok(Some((rec, bytes))) = library.read_fx_model(&rec.node_id) {
+                        let loaded = match rec.kind.as_str() {
+                            "nam" => audio.load_nam_model(&rec.node_id, &rec.file_name, &bytes),
+                            "ir" => audio.load_ir_model(&rec.node_id, &rec.file_name, &bytes),
+                            _ => continue,
+                        };
+                        if let Err(err) = loaded {
+                            eprintln!("[fx] no se pudo recargar {}: {err}", rec.file_name);
+                        }
+                    }
+                }
+            }
+            let stems =
+                StemManager::new(library.clone(), resolve_worker_config(Some(app.handle())));
             app.manage(AppState {
                 library,
-                audio: AudioEngine::new(),
+                audio,
                 stems,
             });
             Ok(())
@@ -330,6 +589,13 @@ pub fn run() {
             set_stem_mute,
             set_stem_solo,
             set_stem_speed,
+            tuner_status,
+            worker_status,
+            render_tab_synth,
+            load_fx_nam,
+            load_fx_ir,
+            list_fx_models,
+            remove_fx_model,
             app_info
         ])
         .run(tauri::generate_context!())

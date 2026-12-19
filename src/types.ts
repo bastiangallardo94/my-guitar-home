@@ -117,3 +117,47 @@ export interface PlayerInfo {
   speed: number;
   stems: string[];
 }
+
+export interface TunerStatus {
+  active: boolean;
+  frequency: number;
+  note: string;
+  octave: number;
+  cents: number;
+  level: number;
+  confidence: number;
+}
+
+export interface LoadedExtra {
+  id: string;
+  kind: string;
+  fileName: string;
+  name: string;
+  detail: string;
+}
+
+export interface StemModelStatus {
+  id: string;
+  name: string;
+  license: string;
+  installed: boolean;
+}
+
+export interface WorkerStatus {
+  pythonPath: string;
+  pythonReady: boolean;
+  scriptPath: string;
+  scriptReady: boolean;
+  modelsDir: string;
+  models: StemModelStatus[];
+  hint: string;
+}
+
+export interface TabSynthInfo {
+  durationMs: number;
+  frames: number;
+  sampleRate: number;
+  cached: boolean;
+  renderMs: number;
+  track: number;
+}

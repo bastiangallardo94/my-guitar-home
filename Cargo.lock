@@ -2287,6 +2287,7 @@ dependencies = [
  "hound",
  "reqwest 0.12.28",
  "rusqlite",
+ "rustysynth",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2297,6 +2298,8 @@ dependencies = [
 name = "mgh-dsp"
 version = "0.1.0"
 dependencies = [
+ "hound",
+ "nam-rs",
  "serde",
 ]
 
@@ -2377,6 +2380,17 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+]
+
+[[package]]
+name = "nam-rs"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c35c98fe1c187378e23a7e0634668fcc8b883184f3f417260258f17ceb06293"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3322,6 +3336,12 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "rustysynth"
+version = "1.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa4bcfea87b1b7f7a4c3eecc18934a88943b0cd3c16b69965aed94ffa4868954"
 
 [[package]]
 name = "ryu"

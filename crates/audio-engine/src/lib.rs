@@ -4,10 +4,11 @@
 //! parámetros en atómicos.
 
 mod player;
+mod tuner;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, StreamConfig, SupportedStreamConfig};
 pub use mgh_dsp::FxNodeSpec;
-use mgh_dsp::{EffectKind, FxChain, PreparedNode};
+use mgh_dsp::{load_ir_extra, load_nam_extra, EffectKind, ExtraData, FxChain, PreparedNode};
 use player::{
     load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls, StemSet,
     MAX_RENDER_CHUNK,
@@ -21,6 +22,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+pub use tuner::TunerStatus;
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +53,16 @@ pub struct Levels {
     pub output: f32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedExtra {
+    pub id: String,
+    pub kind: String,
+    pub file_name: String,
+    pub name: String,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerInfo {
@@ -73,16 +85,13 @@ struct FxStore {
     /// Última especificación normalizada (con valores por defecto rellenos).
     specs: Vec<FxNodeSpec>,
     handles: HashMap<String, NodeHandles>,
+    /// Modelos NAM / IR cargados, indexados por id de nodo.
+    extras: HashMap<String, Arc<ExtraData>>,
 }
 
-struct BuiltChain {
-    prepared: Vec<PreparedNode>,
-    specs: Vec<FxNodeSpec>,
-    handles: HashMap<String, NodeHandles>,
-}
-
-fn build_chain(specs: &[FxNodeSpec]) -> Result<BuiltChain, String> {
-    let mut prepared = Vec::with_capacity(specs.len());
+fn normalize_chain(
+    specs: &[FxNodeSpec],
+) -> Result<(Vec<FxNodeSpec>, HashMap<String, NodeHandles>), String> {
     let mut handles = HashMap::new();
     let mut normalized = Vec::with_capacity(specs.len());
     for spec in specs {
@@ -92,7 +101,6 @@ fn build_chain(specs: &[FxNodeSpec]) -> Result<BuiltChain, String> {
         let defaults = kind.defaults();
         let bypass = Arc::new(AtomicBool::new(!spec.enabled));
         let mut params_map = HashMap::new();
-        let mut vec = Vec::with_capacity(keys.len());
         let mut norm_params = BTreeMap::new();
         for (i, key) in keys.iter().enumerate() {
             let value = spec
@@ -101,16 +109,12 @@ fn build_chain(specs: &[FxNodeSpec]) -> Result<BuiltChain, String> {
                 .copied()
                 .filter(|v| v.is_finite())
                 .unwrap_or(defaults[i]);
-            let atomic = Arc::new(AtomicU32::new(value.to_bits()));
-            params_map.insert((*key).to_string(), Arc::clone(&atomic));
-            vec.push(atomic);
+            params_map.insert(
+                (*key).to_string(),
+                Arc::new(AtomicU32::new(value.to_bits())),
+            );
             norm_params.insert((*key).to_string(), value);
         }
-        prepared.push(PreparedNode {
-            kind,
-            bypass: Arc::clone(&bypass),
-            params: vec,
-        });
         handles.insert(
             spec.id.clone(),
             NodeHandles {
@@ -125,11 +129,28 @@ fn build_chain(specs: &[FxNodeSpec]) -> Result<BuiltChain, String> {
             params: norm_params,
         });
     }
-    Ok(BuiltChain {
-        prepared,
-        specs: normalized,
-        handles,
-    })
+    Ok((normalized, handles))
+}
+
+fn prepared_nodes(store: &FxStore) -> Vec<PreparedNode> {
+    store
+        .specs
+        .iter()
+        .filter_map(|spec| {
+            let kind = EffectKind::parse(&spec.kind)?;
+            let handles = store.handles.get(&spec.id)?;
+            let keys = kind.param_keys();
+            Some(PreparedNode {
+                kind,
+                bypass: Arc::clone(&handles.bypass),
+                params: keys
+                    .iter()
+                    .filter_map(|k| handles.params.get(*k).map(Arc::clone))
+                    .collect(),
+                extra: store.extras.get(&spec.id).cloned(),
+            })
+        })
+        .collect()
 }
 
 pub struct AudioEngine {
@@ -150,6 +171,9 @@ pub struct AudioEngine {
     stem_speed: Arc<AtomicU32>,
     player_pos_ms: Arc<AtomicU64>,
     player_playing: Arc<AtomicBool>,
+    tuner_status: Arc<Mutex<TunerStatus>>,
+    tuner_stop: Arc<AtomicBool>,
+    tuner_join: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Default for AudioEngine {
@@ -246,6 +270,7 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
     mut producer: Producer<f32>,
     meter: Arc<AtomicU32>,
     gain: Arc<AtomicU32>,
+    mut tuner_tx: Producer<f32>,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let channels = config.channels.max(1) as usize;
     let err_meter = Arc::clone(&meter);
@@ -255,7 +280,9 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
             let mut peak = 0f32;
             for frame in data.chunks(channels) {
-                let sample = frame[0].to_f32() * g;
+                let raw = frame[0].to_f32();
+                let _ = tuner_tx.push(raw.clamp(-4.0, 4.0));
+                let sample = raw * g;
                 peak = peak.max(sample.abs());
                 let _ = producer.push(sample.clamp(-4.0, 4.0));
             }
@@ -276,6 +303,7 @@ struct OutputPlayer {
     playing: Arc<AtomicBool>,
     pos_ms: Arc<AtomicU64>,
     mix_buf: Vec<f32>,
+    guitar_buf: Vec<f32>,
 }
 
 fn build_output_stream<T: OutSample + cpal::SizedSample>(
@@ -310,14 +338,17 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
             let mut frame_index = 0usize;
             while frame_index < total_frames {
                 let chunk = (total_frames - frame_index).min(MAX_RENDER_CHUNK);
+                for i in 0..chunk {
+                    player.guitar_buf[i] = consumer.pop().unwrap_or(0.0);
+                }
+                chain.process_block(&mut player.guitar_buf[..chunk]);
                 player.runtime.render_block(
                     &player.controls,
                     chunk,
                     &mut player.mix_buf[..chunk * 2],
                 );
                 for i in 0..chunk {
-                    let input = consumer.pop().unwrap_or(0.0);
-                    let processed = chain.process(input);
+                    let processed = player.guitar_buf[i];
                     let song_l = player.mix_buf[i * 2];
                     let song_r = player.mix_buf[i * 2 + 1];
                     let left = ((processed + song_l) * g).clamp(-1.0, 1.0);
@@ -395,6 +426,9 @@ impl AudioEngine {
             stem_speed: Arc::new(AtomicU32::new(1.0f32.to_bits())),
             player_pos_ms: Arc::new(AtomicU64::new(0f64.to_bits())),
             player_playing: Arc::new(AtomicBool::new(false)),
+            tuner_status: Arc::new(Mutex::new(TunerStatus::default())),
+            tuner_stop: Arc::new(AtomicBool::new(false)),
+            tuner_join: Mutex::new(None),
         }
     }
 
@@ -439,6 +473,13 @@ impl AudioEngine {
             input: f32::from_bits(self.meter_in.load(Ordering::Relaxed)),
             output: f32::from_bits(self.meter_out.load(Ordering::Relaxed)),
         }
+    }
+
+    pub fn tuner_status(&self) -> TunerStatus {
+        self.tuner_status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_gains(&self, input_gain: f32, master_gain: f32) {
@@ -558,6 +599,14 @@ impl AudioEngine {
         }
     }
 
+    pub fn reset_stem_mix(&self) {
+        for slot in 0..player::STEM_KINDS.len() {
+            self.stem_controls.set_gain(slot, 1.0);
+            self.stem_controls.set_muted(slot, false);
+            self.stem_controls.set_solo(slot, false);
+        }
+    }
+
     pub fn set_stem_gain(&self, kind: &str, gain: f32) -> Result<(), String> {
         let slot = stem_kind_index(kind).ok_or_else(|| format!("Stem desconocido: {kind}"))?;
         self.stem_controls.set_gain(slot, gain);
@@ -612,6 +661,15 @@ impl AudioEngine {
         }
         self.player_playing.store(false, Ordering::Relaxed);
         self.player_pos_ms.store(0f64.to_bits(), Ordering::Relaxed);
+        self.tuner_stop.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.tuner_join.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
+        if let Ok(mut status) = self.tuner_status.lock() {
+            *status = TunerStatus::default();
+        }
         self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
         self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
         if let Ok(mut info) = self.info.lock() {
@@ -619,14 +677,14 @@ impl AudioEngine {
         }
     }
 
-    fn push_chain_to_engine(&self, built: BuiltChain) {
+    fn push_chain_to_engine(&self, prepared: Vec<PreparedNode>) {
         let sr = self
             .info
             .lock()
             .ok()
             .and_then(|i| i.sample_rate)
             .unwrap_or(48000) as f32;
-        let chain = FxChain::new(built.prepared, sr);
+        let chain = FxChain::new(prepared, sr);
         let Ok(mut tx_guard) = self.chain_tx.lock() else {
             return;
         };
@@ -642,44 +700,85 @@ impl AudioEngine {
     }
 
     pub fn set_fx_chain(&self, specs: &[FxNodeSpec]) -> Result<(), String> {
-        let built = build_chain(specs)?;
-        {
+        let (normalized, handles) = normalize_chain(specs)?;
+        let prepared = {
             let mut store = self
                 .store
                 .lock()
                 .map_err(|_| "Estado de efectos bloqueado".to_string())?;
-            store.specs = built.specs.clone();
-            store.handles = built.handles;
-        }
-        // Reconstruye una cadena nueva con los mismos atómicos para enviarla al motor.
-        let store = self
-            .store
-            .lock()
-            .map_err(|_| "Estado de efectos bloqueado".to_string())?;
-        let prepared: Vec<PreparedNode> = store
-            .specs
-            .iter()
-            .map(|spec| {
-                let kind = EffectKind::parse(&spec.kind).unwrap_or(EffectKind::Gate);
-                let handles = &store.handles[&spec.id];
-                let keys = kind.param_keys();
-                PreparedNode {
-                    kind,
-                    bypass: Arc::clone(&handles.bypass),
-                    params: keys
-                        .iter()
-                        .map(|k| Arc::clone(&handles.params[*k]))
-                        .collect(),
-                }
-            })
-            .collect();
-        drop(store);
-        self.push_chain_to_engine(BuiltChain {
-            prepared,
-            specs: Vec::new(),
-            handles: HashMap::new(),
-        });
+            store.specs = normalized;
+            store.handles = handles;
+            let active: std::collections::HashSet<String> =
+                store.specs.iter().map(|s| s.id.clone()).collect();
+            store.extras.retain(|id, _| active.contains(id));
+            prepared_nodes(&store)
+        };
+        self.push_chain_to_engine(prepared);
         Ok(())
+    }
+
+    pub fn load_nam_model(
+        &self,
+        node_id: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<LoadedExtra, String> {
+        let extra = load_nam_extra(bytes, file_name)?;
+        self.store_extra(node_id, extra)
+    }
+
+    pub fn load_ir_model(
+        &self,
+        node_id: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<LoadedExtra, String> {
+        let extra = load_ir_extra(bytes, file_name)?;
+        self.store_extra(node_id, extra)
+    }
+
+    fn store_extra(&self, node_id: &str, extra: Arc<ExtraData>) -> Result<LoadedExtra, String> {
+        let info = LoadedExtra {
+            id: node_id.to_string(),
+            kind: extra.kind_str().to_string(),
+            file_name: extra.file_name().to_string(),
+            name: extra.name().to_string(),
+            detail: extra.detail().to_string(),
+        };
+        let prepared = {
+            let mut store = self
+                .store
+                .lock()
+                .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+            store.extras.insert(node_id.to_string(), extra);
+            prepared_nodes(&store)
+        };
+        self.push_chain_to_engine(prepared);
+        Ok(info)
+    }
+
+    pub fn clear_fx_extra(&self, node_id: &str) -> Result<(), String> {
+        let prepared = {
+            let mut store = self
+                .store
+                .lock()
+                .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+            store.extras.remove(node_id);
+            prepared_nodes(&store)
+        };
+        self.push_chain_to_engine(prepared);
+        Ok(())
+    }
+
+    pub fn fx_extra_info(&self, node_id: &str) -> Option<LoadedExtra> {
+        let store = self.store.lock().ok()?;
+        store.extras.get(node_id).map(|extra| LoadedExtra {
+            id: node_id.to_string(),
+            kind: extra.kind_str().to_string(),
+            file_name: extra.file_name().to_string(),
+            name: extra.name().to_string(),
+            detail: extra.detail().to_string(),
+        })
     }
 
     pub fn set_fx_param(&self, id: &str, key: &str, value: f32) -> Result<(), String> {
@@ -734,23 +833,7 @@ impl AudioEngine {
                 .store
                 .lock()
                 .map_err(|_| "Estado de efectos bloqueado".to_string())?;
-            store
-                .specs
-                .iter()
-                .filter_map(|spec| {
-                    let kind = EffectKind::parse(&spec.kind)?;
-                    let handles = store.handles.get(&spec.id)?;
-                    let keys = kind.param_keys();
-                    Some(PreparedNode {
-                        kind,
-                        bypass: Arc::clone(&handles.bypass),
-                        params: keys
-                            .iter()
-                            .filter_map(|k| handles.params.get(*k).map(Arc::clone))
-                            .collect(),
-                    })
-                })
-                .collect()
+            prepared_nodes(&store)
         };
 
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
@@ -759,6 +842,13 @@ impl AudioEngine {
         let (old_tx, old_rx) = RingBuffer::<FxChain>::new(8);
         let (player_cmd_tx, player_cmd_rx) = RingBuffer::<PlayerCommand>::new(16);
         let (player_recycle_tx, player_recycle_rx) = RingBuffer::<Option<Arc<StemSet>>>::new(8);
+        let (tuner_tx, tuner_rx) = RingBuffer::<f32>::new(16384);
+        let tuner_sr = Arc::new(AtomicU32::new(0));
+        let tuner_sr_engine = Arc::clone(&tuner_sr);
+        self.tuner_stop.store(false, Ordering::SeqCst);
+        if let Ok(mut status) = self.tuner_status.lock() {
+            *status = TunerStatus::default();
+        }
         let initial_stems = self.player_set.lock().ok().and_then(|g| g.clone());
         let stem_controls = Arc::clone(&self.stem_controls);
         let stem_speed = Arc::clone(&self.stem_speed);
@@ -800,6 +890,7 @@ impl AudioEngine {
                     let out_format = out_supported.sample_format();
                     let out_config: StreamConfig = out_supported.config();
 
+                    tuner_sr_engine.store(in_rate, Ordering::SeqCst);
                     let sr = in_rate as f32;
                     let initial_chain = FxChain::new(prepared, sr);
                     let (audio_tx, audio_rx) = RingBuffer::<f32>::new(8192);
@@ -815,6 +906,7 @@ impl AudioEngine {
                         playing: Arc::clone(&player_playing),
                         pos_ms: Arc::clone(&player_pos_ms),
                         mix_buf: vec![0.0; MAX_RENDER_CHUNK * 2],
+                        guitar_buf: vec![0.0; MAX_RENDER_CHUNK],
                     };
 
                     let input_stream = match in_format {
@@ -824,6 +916,7 @@ impl AudioEngine {
                             audio_tx,
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
+                            tuner_tx,
                         ),
                         SampleFormat::I16 => build_input_stream::<i16>(
                             &in_device,
@@ -831,6 +924,7 @@ impl AudioEngine {
                             audio_tx,
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
+                            tuner_tx,
                         ),
                         SampleFormat::U16 => build_input_stream::<u16>(
                             &in_device,
@@ -838,6 +932,7 @@ impl AudioEngine {
                             audio_tx,
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
+                            tuner_tx,
                         ),
                         SampleFormat::I32 => build_input_stream::<i32>(
                             &in_device,
@@ -845,9 +940,10 @@ impl AudioEngine {
                             audio_tx,
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
+                            tuner_tx,
                         ),
                         other => {
-                            let _ = audio_tx;
+                            let _ = (audio_tx, tuner_tx);
                             return Err(format!("Formato de entrada no soportado: {other:?}"));
                         }
                     }
@@ -975,6 +1071,50 @@ impl AudioEngine {
                     .info
                     .lock()
                     .map_err(|_| "Estado bloqueado".to_string())? = info.clone();
+                let tuner_status = Arc::clone(&self.tuner_status);
+                let tuner_stop = Arc::clone(&self.tuner_stop);
+                let mut tuner_rx = tuner_rx;
+                let tuner_sr = Arc::clone(&tuner_sr);
+                let handle = thread::Builder::new()
+                    .name("mgh-tuner".into())
+                    .spawn(move || {
+                        let mut buf: Vec<f32> = Vec::with_capacity(8192);
+                        let mut since_analysis = 0usize;
+                        loop {
+                            if tuner_stop.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            let mut got = 0usize;
+                            while let Ok(s) = tuner_rx.pop() {
+                                buf.push(s);
+                                since_analysis += 1;
+                                got += 1;
+                                if got >= 1024 {
+                                    break;
+                                }
+                            }
+                            if buf.len() > 8192 {
+                                let drop_n = buf.len() - 4096;
+                                buf.drain(..drop_n);
+                            }
+                            if buf.len() >= 4096 && since_analysis >= 2048 {
+                                let sr = tuner_sr.load(Ordering::SeqCst);
+                                let sr = if sr == 0 { 44100 } else { sr };
+                                let st = tuner::analyze_pitch(&buf, sr);
+                                if let Ok(mut guard) = tuner_status.lock() {
+                                    *guard = st;
+                                }
+                                since_analysis = 0;
+                            }
+                            if got == 0 {
+                                thread::sleep(Duration::from_millis(12));
+                            }
+                        }
+                    })
+                    .map_err(|e| format!("No se pudo lanzar el afinador: {e}"))?;
+                if let Ok(mut guard) = self.tuner_join.lock() {
+                    *guard = Some(handle);
+                }
                 Ok(info)
             }
             Ok(Err(err)) => {
@@ -1009,5 +1149,53 @@ impl AudioEngine {
 impl Drop for AudioEngine {
     fn drop(&mut self) {
         self.stop_processing();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stores_nam_and_ir_extras_without_audio_device() {
+        let engine = AudioEngine::new();
+        let spec = FxNodeSpec {
+            id: "n1".into(),
+            kind: "nam".into(),
+            enabled: true,
+            params: BTreeMap::new(),
+        };
+        engine.set_fx_chain(&[spec]).expect("chain");
+        let json = br#"{"version":"0.5.4","architecture":"Linear","config":{"receptive_field":2,"bias":false,"in_channels":1,"out_channels":1},"weights":[0.5,0.25],"sample_rate":48000}"#;
+        let info = engine
+            .load_nam_model("n1", "amp.nam", json)
+            .expect("load nam");
+        assert_eq!(info.kind, "nam");
+        assert!(info.detail.contains("Linear"));
+        assert!(engine.fx_extra_info("n1").is_some());
+
+        // WAV mono 48 kHz con 3 taps.
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut w = hound::WavWriter::new(&mut cursor, spec).unwrap();
+            for v in [0.5f32, 0.25, 0.125] {
+                w.write_sample((v * 32767.0) as i16).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+        let ir = engine
+            .load_ir_model("n1", "cab.wav", &cursor.into_inner())
+            .expect("load ir");
+        assert_eq!(ir.kind, "ir");
+        assert!(ir.detail.contains("3 taps"));
+        engine.clear_fx_extra("n1").expect("clear");
+        assert!(engine.fx_extra_info("n1").is_none());
+        assert!(engine.load_nam_model("x", "malo.nam", b"nope").is_err());
     }
 }

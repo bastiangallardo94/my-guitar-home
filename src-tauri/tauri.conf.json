@@ -30,6 +30,17 @@
     "category": "Music",
     "shortDescription": "Aprende tabs y toca encima",
     "longDescription": "App de escritorio para buscar y aprender tabs de guitarra, bajo y batería, reproducir la canción, quitar la guitarra y tocar encima con tu propia cadena de efectos.",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../worker/mgh_worker.py": "worker/mgh_worker.py",
+      "../worker/requirements.txt": "worker/requirements.txt",
+      "../worker/setup.sh": "worker/setup.sh",
+      "../worker/README.md": "worker/README.md",
+      "../public/soundfont/sonivox.sf2": "soundfont/sonivox.sf2"
+    }
   }
 }

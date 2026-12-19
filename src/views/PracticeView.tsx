@@ -5,6 +5,7 @@ import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
 import { formatMs, instrumentLabel } from '../lib/format';
 import { loadAudioPrefs } from '../lib/audioPrefs';
 import { loadStoredRig, toFxSpecs } from '../lib/rig';
+import QuickRigModal from '../components/QuickRigModal';
 import {
   STEM_MODELS,
   applyMixPreset,
@@ -56,6 +57,25 @@ function applySelectedTrack(at: any, score: any, idx: number) {
   });
 }
 
+/** Exporta el MIDI de una pista del score (alphaTab) como SMF tipo 0 para el synth nativo. */
+function buildTrackMidi(score: any, settings: alphaTab.Settings, trackIndex: number): Uint8Array {
+  const midi = (alphaTab as any).midi;
+  const full = new midi.MidiFile();
+  full.format = 1;
+  const handler = new midi.AlphaSynthMidiFileHandler(full, true);
+  const generator = new midi.MidiFileGenerator(score, settings, handler);
+  generator.generate();
+  const filtered = new midi.MidiFile();
+  filtered.format = 0;
+  filtered.division = full.division;
+  const types = midi.MidiEventType;
+  const keepMeta = new Set([types.TimeSignature, types.TempoChange]);
+  for (const ev of full.events) {
+    if (ev.track === trackIndex || keepMeta.has(ev.type)) filtered.addEvent(ev);
+  }
+  return filtered.toBinary();
+}
+
 export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -68,6 +88,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const lastPlayerPlayingRef = useRef<boolean | null>(null);
   const finishedPollsRef = useRef(0);
   const speedRef = useRef(1);
+  const settingsRef = useRef<alphaTab.Settings | null>(null);
+  const attachHandlerRef = useRef<((durationMs: number) => void) | null>(null);
+  const trackIndexRef = useRef(0);
+  const synthRequestRef = useRef(0);
 
   const [tracks, setTracks] = useState<ViewTrack[]>([]);
   const [trackIndex, setTrackIndex] = useState(0);
@@ -78,6 +102,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [duration, setDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [looping, setLooping] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [nativeFallback, setNativeFallback] = useState(false);
+  const [synthBusy, setSynthBusy] = useState(false);
+  const [synthReady, setSynthReady] = useState(false);
+  const [synthDurationMs, setSynthDurationMs] = useState(0);
 
   useEffect(() => {
     speedRef.current = speed;
@@ -100,6 +129,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     ? `${song.id}|${stems.modelId ?? ''}|${stems.stems.map((s) => s.kind).join(',')}`
     : '';
   const effectiveSource: PlaybackSource = stemsReady && sourceChoice !== 'tab' ? 'stems' : 'tab';
+  const alphaMode: 'stems' | 'tab-native' | 'tab-synth' =
+    effectiveSource === 'stems' ? 'stems' : nativeFallback ? 'tab-synth' : 'tab-native';
+  const externalActive = alphaMode !== 'tab-synth';
+  const nativeSpeedActive = externalActive;
   const stemKinds = stemsInfo?.stems?.length ? stemsInfo.stems : stems.stems.map((s) => s.kind);
   const hasGuitarStem = stemKinds.includes('guitar');
   const modelDef = STEM_MODELS.find((m) => m.id === model) ?? STEM_MODELS[0];
@@ -212,7 +245,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     await api.playStems();
   }
 
-  /* Inicializa alphaTab (synth del tab o media externa manejada por el motor nativo) */
+  /* Inicializa alphaTab: media externa para stems y para el synth nativo del tab,
+     o synth WebAudio de alphaTab solo como reserva si la síntesis nativa falla. */
   useEffect(() => {
     if (effectiveSource === 'stems' && !stemsInfo) {
       setLoading(true);
@@ -227,6 +261,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     setTime(0);
     setDuration(0);
     setTrackIndex(0);
+    trackIndexRef.current = 0;
+    setSynthReady(false);
+    setSynthDurationMs(0);
+    setSynthBusy(false);
+    attachHandlerRef.current = null;
     lastPlayerPosRef.current = -1;
     lastPlayerPlayingRef.current = null;
     finishedPollsRef.current = 0;
@@ -235,19 +274,20 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       .getTabData(song.id)
       .then(({ data }) => {
         if (cancelled || !hostRef.current) return;
-        const settings = createSettings(effectiveSource);
+        const settings = createSettings(
+          effectiveSource === 'stems' ? 'stems' : nativeFallback ? 'tab' : 'tab-native',
+        );
+        settingsRef.current = settings;
         (settings.player as any).scrollElement = scrollRef.current ?? 'html';
         const at = new alphaTab.AlphaTabApi(hostRef.current, settings);
         apiRef.current = at;
 
-        const externalDuration = stemsInfo?.durationMs ?? 0;
-        const attachExternalHandler = () => {
-          if (effectiveSource !== 'stems') return;
+        const attachExternalHandler = (durationMs: number) => {
           const inst = (at.player as any)?.instance;
-          if (!inst || inst.handler) return;
+          if (!inst) return;
           let tabWantsPlay = false;
           inst.handler = {
-            backingTrackDuration: Math.max(1, externalDuration),
+            backingTrackDuration: Math.max(1, durationMs),
             playbackRate: 1,
             masterVolume: 1,
             seekTo: (ms: number) => {
@@ -276,12 +316,34 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             },
           };
         };
-        if (effectiveSource === 'stems') attachExternalHandler();
+        attachHandlerRef.current = attachExternalHandler;
+
+        const renderNativeTrack = async (score: any, idx: number, onDone: (durationMs: number) => void) => {
+          const req = ++synthRequestRef.current;
+          setSynthBusy(true);
+          setSynthReady(false);
+          try {
+            const midi = buildTrackMidi(score, settings, idx);
+            const info = await api.renderTabSynth(song.id, idx, midi);
+            if (cancelled || req !== synthRequestRef.current) return;
+            await api.setStemSpeed(speedRef.current).catch(() => undefined);
+            if (cancelled || req !== synthRequestRef.current) return;
+            setSynthDurationMs(info.durationMs);
+            setSynthReady(true);
+            onDone(info.durationMs);
+            setSynthBusy(false);
+          } catch (err) {
+            if (cancelled || req !== synthRequestRef.current) return;
+            setSynthBusy(false);
+            setNativeFallback(true);
+            onNotify(`Síntesis nativa no disponible; usando alphaTab: ${String(err)}`);
+          }
+        };
 
         try {
-          // En modo Stems la velocidad la aplica el motor nativo (Signalsmith
-          // Stretch) y alphaTab usa su eje de tiempo normal (1×).
-          at.playbackSpeed = effectiveSource === 'stems' ? 1 : speedRef.current;
+          // En modo nativo la velocidad la aplica el motor (Signalsmith Stretch)
+          // y alphaTab usa su eje de tiempo normal (1×).
+          at.playbackSpeed = nativeSpeedActive ? 1 : speedRef.current;
           at.isLooping = loopingRef.current;
         } catch {
           /* el reproductor aún no está listo */
@@ -297,9 +359,22 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           }));
           setTracks(viewTracks);
           setDuration(Number(at.endTime) || 0);
-          setLoading(false);
           if (list.length > 0) applySelectedTrack(at, score, 0);
-          if (effectiveSource === 'stems') attachExternalHandler();
+          if (effectiveSource === 'stems') {
+            if (stemsInfo) attachExternalHandler(stemsInfo.durationMs);
+            setLoading(false);
+            return;
+          }
+          if (nativeFallback) {
+            setLoading(false);
+            return;
+          }
+          void renderNativeTrack(score, 0, (durationMs) => {
+            attachExternalHandler(durationMs);
+            lastPlayerPosRef.current = -1;
+            lastPlayerPlayingRef.current = null;
+            setLoading(false);
+          });
         });
         at.playerStateChanged.on((e: any) => {
           const playingState = (alphaTab as any).synth?.PlayerState?.Playing ?? 1;
@@ -329,6 +404,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     return () => {
       cancelled = true;
       atPlayingRef.current = false;
+      synthRequestRef.current += 1;
+      settingsRef.current = null;
+      attachHandlerRef.current = null;
       const at = apiRef.current;
       apiRef.current = null;
       scoreRef.current = null;
@@ -339,11 +417,13 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song.id, effectiveSource, stemsInfo?.durationMs]);
+  }, [song.id, effectiveSource, stemsInfo?.durationMs, nativeFallback]);
 
   /* Sincroniza el cursor de alphaTab con la posición del motor nativo */
   useEffect(() => {
-    if (effectiveSource !== 'stems' || !stemsInfo) return;
+    const shouldPoll =
+      (alphaMode === 'stems' && !!stemsInfo) || (alphaMode === 'tab-native' && synthReady);
+    if (!shouldPoll) return;
     let cancelled = false;
     let timer: number | undefined;
     const tick = async () => {
@@ -385,13 +465,55 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [effectiveSource, stemsInfo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alphaMode, stemsInfo, synthReady, synthDurationMs]);
 
   function selectTrack(idx: number) {
+    if (synthBusy) return;
     setTrackIndex(idx);
+    trackIndexRef.current = idx;
     const at = apiRef.current;
     const score = scoreRef.current;
     if (at && score) applySelectedTrack(at, score, idx);
+    if (alphaMode !== 'tab-native' || !at || !score || !settingsRef.current) return;
+    const settings = settingsRef.current;
+    try {
+      at.pause();
+    } catch {
+      /* noop */
+    }
+    void api.stopStems().catch(() => undefined);
+    setSynthReady(false);
+    setSynthBusy(true);
+    setLoading(true);
+    lastPlayerPosRef.current = -1;
+    lastPlayerPlayingRef.current = null;
+    setTime(0);
+    const req = ++synthRequestRef.current;
+    void (async () => {
+      try {
+        const midi = buildTrackMidi(score, settings, idx);
+        const info = await api.renderTabSynth(song.id, idx, midi);
+        if (req !== synthRequestRef.current) return;
+        await api.setStemSpeed(speedRef.current).catch(() => undefined);
+        if (req !== synthRequestRef.current) return;
+        setSynthDurationMs(info.durationMs);
+        setSynthReady(true);
+        attachHandlerRef.current?.(info.durationMs);
+        try {
+          at.timePosition = 0;
+        } catch {
+          /* noop */
+        }
+        setLoading(false);
+        setSynthBusy(false);
+      } catch (err) {
+        if (req !== synthRequestRef.current) return;
+        setSynthBusy(false);
+        setNativeFallback(true);
+        onNotify(`Síntesis nativa no disponible para esta pista: ${String(err)}`);
+      }
+    })();
   }
 
   function togglePlay() {
@@ -411,13 +533,13 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     setTime(0);
     setPlaying(false);
     atPlayingRef.current = false;
-    if (effectiveSource === 'stems') void api.stopStems().catch(() => undefined);
+    if (externalActive) void api.stopStems().catch(() => undefined);
   }
 
   function handleSpeed(value: number) {
     speedRef.current = value;
     setSpeed(value);
-    if (effectiveSource === 'stems') {
+    if (nativeSpeedActive) {
       void api.setStemSpeed(value).catch((err) => onNotify(`No se pudo cambiar la velocidad: ${String(err)}`));
       return;
     }
@@ -451,13 +573,19 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     }
   }
 
-  function chooseSource(src: PlaybackSource) {
+  function chooseSource(src: 'stems' | 'tab') {
     if (src === effectiveSource) return;
     setSourceChoice(src);
     if (src === 'tab') {
       void api.stopStems().catch(() => undefined);
     } else {
       void api.setStemSpeed(speedRef.current).catch(() => undefined);
+      // Al volver de la fuente Tab el motor tiene el synth del tab cargado:
+      // recarga los stems reales y su mezcla.
+      void api
+        .loadSongStems(song.id)
+        .then(() => pushMixToEngine(mix, api.setStemGain, api.setStemMute, api.setStemSolo))
+        .catch((err) => onNotify(`No se pudieron recargar los stems: ${String(err)}`));
     }
   }
 
@@ -567,10 +695,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           <h1>{song.title}</h1>
           <p className="subtitle">
             {song.artist || 'Artista desconocido'} · tab .{song.tabFormat} ·{' '}
-            {stemsReady ? 'stems separados en este equipo' : 'render y sonido con alphaTab'}
+            {stemsReady ? 'stems separados en este equipo' : 'tab con synth nativo del motor'}
           </p>
         </div>
         <div className="head-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>Pedalboard rápido</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>Pedalboard →</button>
         </div>
       </header>
@@ -592,7 +721,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       <div className="practice-layout">
         <div className="practice-main">
           <div className="card viewer">
-            {loading && <div className="viewer-loading">Cargando tablatura…</div>}
+            {loading && (
+              <div className="viewer-loading">
+                {synthBusy ? 'Sintetizando pista con el motor nativo…' : 'Cargando tablatura…'}
+              </div>
+            )}
             <div className="tab-scroll" ref={scrollRef}>
               <div ref={hostRef} className="alpha-host" />
             </div>
@@ -602,7 +735,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             <div className="transport-row">
               <div className="transport-buttons">
                 <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>
-                <button type="button" className="btn btn-primary btn-play" onClick={togglePlay} aria-label={playing ? 'Pausar' : 'Reproducir'}>
+                <button type="button" className="btn btn-primary btn-play" disabled={loading || synthBusy} onClick={togglePlay} aria-label={playing ? 'Pausar' : 'Reproducir'}>
                   {playing ? '❚❚' : '▶'}
                 </button>
                 <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>Bucle</button>
@@ -610,7 +743,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               <div className="seek-wrap">
                 <div className="time-row">
                   <strong>{formatMs(time)}</strong> / {formatMs(duration)}
-                  {effectiveSource === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
+                  {alphaMode === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
+                  {alphaMode === 'tab-native' && <span className="source-tag">Tab · synth nativo</span>}
                 </div>
                 <div
                   className="progress-line seek-line"
@@ -654,7 +788,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 <output>{`${speed.toFixed(2)}×`}</output>
               </label>
               <span className="hint">
-                {effectiveSource === 'stems'
+                {nativeSpeedActive
                   ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
                   : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
               </span>
@@ -867,6 +1001,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           )}
         </aside>
       </div>
+
+      {quickOpen && (
+        <QuickRigModal
+          onClose={() => setQuickOpen(false)}
+          onOpenRig={onOpenRig}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 }

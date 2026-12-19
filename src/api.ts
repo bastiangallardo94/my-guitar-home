@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ImportTabInput, Levels, PlayerInfo, Song, StemJobStatus, TabData } from './types';
+import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ImportTabInput, Levels, LoadedExtra, PlayerInfo, Song, StemJobStatus, TabData, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -43,6 +43,22 @@ export const api = {
   setStemMute: (kind: string, muted: boolean) => invoke<void>('set_stem_mute', { kind, muted }),
   setStemSolo: (kind: string, solo: boolean) => invoke<void>('set_stem_solo', { kind, solo }),
   setStemSpeed: (speed: number) => invoke<void>('set_stem_speed', { speed }),
+  tunerStatus: () => invoke<TunerStatus>('tuner_status'),
+  loadFxNam: (nodeId: string, fileName: string, bytes: Uint8Array) =>
+    invoke<LoadedExtra>('load_fx_nam', bytes, {
+      headers: { 'x-node-id': nodeId, 'x-file-name': encodeURIComponent(fileName) },
+    }),
+  loadFxIr: (nodeId: string, fileName: string, bytes: Uint8Array) =>
+    invoke<LoadedExtra>('load_fx_ir', bytes, {
+      headers: { 'x-node-id': nodeId, 'x-file-name': encodeURIComponent(fileName) },
+    }),
+  listFxModels: () => invoke<LoadedExtra[]>('list_fx_models'),
+  removeFxModel: (nodeId: string) => invoke<void>('remove_fx_model', { nodeId }),
+  workerStatus: () => invoke<WorkerStatus>('worker_status'),
+  renderTabSynth: (songId: string, trackIndex: number, bytes: Uint8Array) =>
+    invoke<TabSynthInfo>('render_tab_synth', bytes, {
+      headers: { 'x-song-id': songId, 'x-track-index': String(trackIndex) },
+    }),
   appInfo: () => invoke<AppInfo>('app_info'),
   openExternal: (url: string) => openUrl(url),
 };

@@ -1,6 +1,20 @@
 export type EffectType =
   | 'gate' | 'comp' | 'drive' | 'distortion' | 'eq' | 'chorus'
-  | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush';
+  | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush' | 'nam' | 'ir';
+
+export type PedalThemeId = 'grunge' | 'bit8' | 'bleach';
+
+export interface PedalThemeDef {
+  id: PedalThemeId;
+  name: string;
+  desc: string;
+}
+
+export const PEDAL_THEMES: PedalThemeDef[] = [
+  { id: 'grunge', name: 'Garaje 91', desc: 'Papel envejecido, tinta y sombras duras. Fuzz y preset Riff Crudo.' },
+  { id: 'bit8', name: 'Chip 8', desc: 'Índigo, menta y sprites 8×8. Bitcrusher y preset Arcade 8-bit.' },
+  { id: 'bleach', name: 'Fotocopia', desc: 'Blanco y negro de fanzine. Preset Crudo B/N.' },
+];
 
 export interface ParamDef {
   key: string;
@@ -17,7 +31,7 @@ export interface EffectDef {
   category: string;
   desc: string;
   color: string;
-  theme?: 'garaje' | 'chip8' | 'fotocopia';
+  theme?: PedalThemeId;
   params: ParamDef[];
 }
 
@@ -30,6 +44,7 @@ export interface RigNode {
 
 export interface RigPreset {
   name: string;
+  theme?: PedalThemeId;
   nodes: { type: EffectType; params?: Record<string, number> }[];
 }
 
@@ -114,7 +129,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   amp: {
     name: 'Amp · Clean', category: 'Amplificador', color: '#b05a1f',
-    desc: 'Amplificador de válvulas simplificado (saturación suave + tono). El modelo NAM completo llegará más adelante.',
+    desc: 'Amplificador de válvulas simplificado (saturación suave + tono). Para un modelo neuronal real, añade Amp NAM.',
     params: [
       { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, unit: ' %', default: 30 },
       { key: 'bass', label: 'Graves', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
@@ -123,7 +138,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   cab: {
     name: 'Cabinet 4x12', category: 'Gabinete', color: '#5b564d',
-    desc: 'Filtro de gabinete de guitarra (recorte de graves y agudos + resonancia). El IR completo llegará más adelante.',
+    desc: 'Filtro de gabinete aproximado (graves/agudos + resonancia). Para una respuesta de impulso real, añade Cabinet IR.',
     params: [
       { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 100 },
       { key: 'resonance', label: 'Resonancia', min: 0, max: 100, step: 1, unit: ' %', default: 40 },
@@ -131,7 +146,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
     ],
   },
   fuzz: {
-    name: 'Fuzz', category: 'Ganancia', color: '#d9771f', theme: 'garaje',
+    name: 'Fuzz', category: 'Ganancia', color: '#d9771f', theme: 'grunge',
     desc: 'Saturación gruesa y rasposa, tipo fuzz de garaje. Ideal para acordes de potencia y riffs sucios.',
     params: [
       { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
@@ -140,12 +155,29 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
     ],
   },
   bitcrush: {
-    name: 'Bitcrusher', category: '8-bit', color: '#2dbf7f', theme: 'chip8',
+    name: 'Bitcrusher', category: '8-bit', color: '#2dbf7f', theme: 'bit8',
     desc: 'Reduce bits y frecuencia de muestreo para un sonido de videojuego retro.',
     params: [
       { key: 'bits', label: 'Bits', min: 1, max: 8, step: 1, unit: ' bit', default: 5 },
       { key: 'rate', label: 'Sample rate', min: 5, max: 100, step: 1, unit: ' %', default: 40 },
       { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 75 },
+    ],
+  },
+  nam: {
+    name: 'Amp NAM', category: 'Amplificador NAM', color: '#8a5a2b',
+    desc: 'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo. Carga tu modelo en el inspector; sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.',
+    params: [
+      { key: 'input', label: 'Entrada', min: -24, max: 24, step: 0.5, unit: ' dB', default: 0 },
+      { key: 'level', label: 'Nivel', min: -24, max: 24, step: 0.5, unit: ' dB', default: 0 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 100 },
+    ],
+  },
+  ir: {
+    name: 'Cabinet IR', category: 'Gabinete IR', color: '#4f5a63',
+    desc: 'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 4096 taps). Carga el IR en el inspector; sin archivo, la señal pasa limpia.',
+    params: [
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 100 },
+      { key: 'level', label: 'Nivel', min: -24, max: 12, step: 0.5, unit: ' dB', default: 0 },
     ],
   },
 };
@@ -186,6 +218,7 @@ export const RIG_PRESETS: RigPreset[] = [
   },
   {
     name: 'Riff Crudo',
+    theme: 'grunge',
     nodes: [
       { type: 'gate' }, { type: 'fuzz', params: { gain: 72, tone: 48, level: 62 } },
       { type: 'drive', params: { gain: 38, tone: 55, level: 60 } },
@@ -195,6 +228,7 @@ export const RIG_PRESETS: RigPreset[] = [
   },
   {
     name: 'Arcade 8-bit',
+    theme: 'bit8',
     nodes: [
       { type: 'bitcrush', params: { bits: 5, rate: 40, mix: 75 } },
       { type: 'comp', params: { sustain: 40, level: 62, attack: 8 } },
@@ -205,6 +239,7 @@ export const RIG_PRESETS: RigPreset[] = [
   },
   {
     name: 'Crudo B/N',
+    theme: 'bleach',
     nodes: [
       { type: 'gate' }, { type: 'comp', params: { sustain: 40, level: 65, attack: 8 } },
       { type: 'amp', params: { drive: 38, bass: 55, presence: 60 } }, { type: 'cab' },
@@ -234,6 +269,25 @@ export function nodesFromPreset(name: string): RigNode[] {
   return preset.nodes.map((n) => makeNode(n.type, n.params));
 }
 
+export function themeForPreset(name: string): PedalThemeId | null {
+  return RIG_PRESETS.find((p) => p.name === name)?.theme ?? null;
+}
+
+export function effectsForTheme(theme: PedalThemeId): EffectType[] {
+  return EFFECT_TYPES.filter((t) => {
+    const def = EFFECT_DEFS[t];
+    return !def.theme || def.theme === theme;
+  });
+}
+
+export function isPedalTheme(value: unknown): value is PedalThemeId {
+  return value === 'grunge' || value === 'bit8' || value === 'bleach';
+}
+
+export function pedalArtSrc(type: EffectType, theme: PedalThemeId): string {
+  return theme === 'bit8' ? `/img/pedals/bit8/${type}.svg` : `/img/pedals/${type}.svg`;
+}
+
 export function toFxSpecs(nodes: RigNode[]): FxNodeSpec[] {
   return nodes.map((n) => ({ id: n.id, type: n.type, enabled: n.enabled, params: n.params }));
 }
@@ -243,6 +297,7 @@ const STORAGE_KEY = 'mgh.rig.v1';
 export interface StoredRig {
   presetName: string;
   nodes: RigNode[];
+  theme: PedalThemeId;
 }
 
 export function loadStoredRig(): StoredRig {
@@ -251,13 +306,15 @@ export function loadStoredRig(): StoredRig {
     if (raw) {
       const parsed = JSON.parse(raw) as StoredRig;
       if (parsed && Array.isArray(parsed.nodes) && parsed.nodes.every((n) => n && typeof n.id === 'string' && n.type in EFFECT_DEFS && n.params)) {
-        return { presetName: parsed.presetName || 'Personalizado', nodes: parsed.nodes };
+        const presetTheme = themeForPreset(parsed.presetName || '');
+        const theme = isPedalTheme(parsed.theme) ? parsed.theme : presetTheme ?? 'grunge';
+        return { presetName: parsed.presetName || 'Personalizado', nodes: parsed.nodes, theme };
       }
     }
   } catch {
     /* almacenamiento no disponible o corrupto */
   }
-  return { presetName: 'Crunch (Mi rig)', nodes: nodesFromPreset('Crunch (Mi rig)') };
+  return { presetName: 'Crunch (Mi rig)', nodes: nodesFromPreset('Crunch (Mi rig)'), theme: 'grunge' };
 }
 
 export function storeRig(rig: StoredRig): void {
