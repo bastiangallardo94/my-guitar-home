@@ -81,6 +81,8 @@ export const EN: Record<string, string> = {
   'Dificultad': 'Difficulty',
   'Tu biblioteca': 'Your library',
   'Sin coincidencias locales para «{query}».': 'No local matches for “{query}”.',
+  '¿Tienes Songsterr Plus? Abre la canción en Songsterr, despliega el panel del reproductor y elige Download tab → Guitar Pro o MusicXML; después importa el archivo descargado en Biblioteca. La app no automatiza descargas de Songsterr.':
+    'Have Songsterr Plus? Open the song on Songsterr, expand the player panel and choose Download tab → Guitar Pro or MusicXML; then import the downloaded file in Library. The app does not automate Songsterr downloads.',
   'Catálogo Songsterr': 'Songsterr catalog',
   'Consultando el catálogo…': 'Querying catalog…',
   'Sin resultados en el catálogo.': 'No results in the catalog.',

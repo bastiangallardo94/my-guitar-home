@@ -8,6 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "app": "node scripts/app.mjs",
+    "app:fast": "node scripts/app.mjs --no-build",
+    "app:install": "node scripts/app.mjs --install-desktop",
     "test": "vitest run"
   },
   "dependencies": {
