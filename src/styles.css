@@ -493,3 +493,14 @@ h1{font-family:var(--font-display);font-weight:400;font-size:clamp(2rem,3.4vw,3r
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* ============================ YouTube ============================ */
+.youtube-card{margin-top:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.yt-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px}
+.yt-head h2{font-family:var(--font-display);font-weight:400;font-size:1.25rem;text-transform:uppercase;letter-spacing:.02em}
+.yt-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.yt-url{flex:1 1 280px;min-width:200px}
+.yt-error{margin:0}
+.yt-stage{width:100%;max-width:720px;aspect-ratio:16/9;background:#000;border:1.5px solid var(--border-strong);border-radius:8px;overflow:hidden;box-shadow:3px 3px 0 rgba(29,26,22,.18)}
+.yt-player{width:100%;height:100%}
+.yt-player iframe{width:100%;height:100%;border:0;display:block}

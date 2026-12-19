@@ -35,6 +35,7 @@ import {
   storePracticeTools,
   type PracticeToolsSettings,
 } from '../lib/practiceTools';
+import { loadYouTubeApi, parseYouTubeId } from '../lib/youtube';
 import type { AudioInfo, PlayerInfo, PracticeStats, Song, StemJobStatus } from '../types';
 
 interface Props {
@@ -122,6 +123,12 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const practiceSessionOpenRef = useRef(false);
   const maxSpeedRef = useRef(0);
   const settingsRef = useRef<alphaTab.Settings | null>(null);
+  const ytMountRef = useRef<HTMLDivElement>(null);
+  const ytPlayerRef = useRef<any>(null);
+  const ytReadyRef = useRef(false);
+  const ytDurationRef = useRef(0);
+  const ytStateRef = useRef(-1);
+  const ytTimeMsRef = useRef(0);
   const attachHandlerRef = useRef<((durationMs: number) => void) | null>(null);
   const trackIndexRef = useRef(0);
   const synthRequestRef = useRef(0);
@@ -164,7 +171,20 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [stemsInfo, setStemsInfo] = useState<PlayerInfo | null>(null);
   const [loadingStems, setLoadingStems] = useState(false);
   const [mix, setMix] = useState<StemMixState>({});
-  const [sourceChoice, setSourceChoice] = useState<'stems' | 'tab' | null>(null);
+  const [sourceChoice, setSourceChoice] = useState<'stems' | 'tab' | 'youtube' | null>(null);
+  const [ytUrl, setYtUrl] = useState(() => {
+    try {
+      return window.localStorage.getItem(`mgh.youtube.${song.id}`) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [ytId, setYtId] = useState<string | null>(null);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytError, setYtError] = useState('');
+  const [ytReady, setYtReady] = useState(false);
+  const [ytDurationMs, setYtDurationMs] = useState(0);
+  const [ytState, setYtState] = useState(-1);
   const [exportFormat, setExportFormat] = useState<'wav' | 'flac' | 'mp3'>('wav');
   const [exportBusy, setExportBusy] = useState(false);
   const [sepStartedAt, setSepStartedAt] = useState<number | null>(null);
@@ -174,11 +194,22 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const stemsKey = stemsReady
     ? `${song.id}|${stems.modelId ?? ''}|${stems.stems.map((s) => s.kind).join(',')}`
     : '';
-  const effectiveSource: PlaybackSource = stemsReady && sourceChoice !== 'tab' ? 'stems' : 'tab';
-  const alphaMode: 'stems' | 'tab-native' | 'tab-synth' =
-    effectiveSource === 'stems' ? 'stems' : nativeFallback ? 'tab-synth' : 'tab-native';
+  const youtubeSelected = sourceChoice === 'youtube' && ytReady && !!ytId;
+  const effectiveSource: 'stems' | 'tab' | 'youtube' = youtubeSelected
+    ? 'youtube'
+    : stemsReady && sourceChoice !== 'tab' && sourceChoice !== 'youtube'
+      ? 'stems'
+      : 'tab';
+  const alphaMode: 'stems' | 'tab-native' | 'tab-synth' | 'youtube' =
+    effectiveSource === 'youtube'
+      ? 'youtube'
+      : effectiveSource === 'stems'
+        ? 'stems'
+        : nativeFallback
+          ? 'tab-synth'
+          : 'tab-native';
   const externalActive = alphaMode !== 'tab-synth';
-  const nativeSpeedActive = externalActive;
+  const nativeSpeedActive = alphaMode === 'stems' || alphaMode === 'tab-native';
   const stemKinds = stemsInfo?.stems?.length ? stemsInfo.stems : stems.stems.map((s) => s.kind);
   const hasGuitarStem = stemKinds.includes('guitar');
   const modelDef = STEM_MODELS.find((m) => m.id === model) ?? STEM_MODELS[0];
@@ -418,12 +449,93 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     };
   }, [stemsKey, song.id]);
 
-  /* Al salir de la práctica se detiene la reproducción de stems */
+  /* Al salir de la práctica se detiene la reproducción de stems y YouTube */
   useEffect(() => {
     return () => {
       void api.stopStems().catch(() => undefined);
+      try {
+        ytPlayerRef.current?.destroy?.();
+      } catch {
+        /* noop */
+      }
+      ytPlayerRef.current = null;
     };
   }, []);
+
+  async function loadYouTubeVideo() {
+    const id = parseYouTubeId(ytUrl);
+    if (!id) {
+      setYtError('Pega un enlace o ID válido de YouTube (11 caracteres).');
+      return;
+    }
+    setYtLoading(true);
+    setYtError('');
+    setYtReady(false);
+    ytReadyRef.current = false;
+    try {
+      const YT = await loadYouTubeApi();
+      const host = ytMountRef.current;
+      if (!host) throw new Error('No se encontró el contenedor del reproductor.');
+      try {
+        ytPlayerRef.current?.destroy?.();
+      } catch {
+        /* noop */
+      }
+      ytPlayerRef.current = null;
+      host.innerHTML = '';
+      const target = document.createElement('div');
+      host.appendChild(target);
+      const player = new YT.Player(target, {
+        videoId: id,
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          controls: 0,
+          rel: 0,
+          playsinline: 1,
+          modestbranding: 1,
+          disablekb: 1,
+          iv_load_policy: 3,
+        },
+        events: {
+          onReady: () => {
+            if (ytPlayerRef.current !== player) return;
+            const dur = Number(player.getDuration?.() || 0) * 1000;
+            ytDurationRef.current = Number.isFinite(dur) && dur > 0 ? dur : 0;
+            setYtDurationMs(ytDurationRef.current);
+            ytReadyRef.current = true;
+            setYtReady(true);
+            setYtLoading(false);
+            setYtId(id);
+            try {
+              window.localStorage.setItem(`mgh.youtube.${song.id}`, ytUrl.trim());
+            } catch {
+              /* almacenamiento no disponible */
+            }
+          },
+          onStateChange: (ev: any) => {
+            if (ytPlayerRef.current !== player) return;
+            const st = Number(ev?.data ?? -1);
+            ytStateRef.current = st;
+            setYtState(st);
+            const cur = Number(player.getCurrentTime?.() || 0) * 1000;
+            if (Number.isFinite(cur)) ytTimeMsRef.current = cur;
+          },
+          onError: () => {
+            if (ytPlayerRef.current !== player) return;
+            setYtError('YouTube no pudo reproducir este vídeo (ID inválido, privado o restringido).');
+            setYtLoading(false);
+            setYtReady(false);
+            ytReadyRef.current = false;
+          },
+        },
+      });
+      ytPlayerRef.current = player;
+    } catch (err) {
+      setYtError(String(err instanceof Error ? err.message : err));
+      setYtLoading(false);
+    }
+  }
 
   async function ensureEngineAndPlay() {
     const status = await api.audioStatus();
@@ -442,6 +554,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
      o synth WebAudio de alphaTab solo como reserva si la síntesis nativa falla. */
   useEffect(() => {
     if (effectiveSource === 'stems' && !stemsInfo) {
+      setLoading(true);
+      return;
+    }
+    if (effectiveSource === 'youtube' && !ytReady) {
       setLoading(true);
       return;
     }
@@ -474,13 +590,18 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     lastPlayerPosRef.current = -1;
     lastPlayerPlayingRef.current = null;
     finishedPollsRef.current = 0;
+    try {
+      ytPlayerRef.current?.pauseVideo?.();
+    } catch {
+      /* noop */
+    }
 
     api
       .getTabData(song.id)
       .then(({ data }) => {
         if (cancelled || !hostRef.current) return;
         const settings = createSettings(
-          effectiveSource === 'stems' ? 'stems' : nativeFallback ? 'tab' : 'tab-native',
+          alphaMode === 'tab-synth' ? 'tab' : alphaMode === 'tab-native' ? 'tab-native' : 'stems',
         );
         settingsRef.current = settings;
         (settings.player as any).scrollElement = scrollRef.current ?? 'html';
@@ -522,6 +643,45 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           };
         };
         attachHandlerRef.current = attachExternalHandler;
+
+        const attachYouTubeHandler = (durationMs: number) => {
+          const inst = (at.player as any)?.instance;
+          if (!inst) return;
+          let wantsPlay = false;
+          inst.handler = {
+            backingTrackDuration: Math.max(1, durationMs),
+            playbackRate: 1,
+            masterVolume: 1,
+            seekTo: (ms: number) => {
+              ytTimeMsRef.current = Math.max(0, ms);
+              const p = ytPlayerRef.current;
+              try {
+                p?.seekTo?.(Math.max(0, ms / 1000), true);
+                if (wantsPlay) p?.playVideo?.();
+              } catch {
+                /* noop */
+              }
+            },
+            play: () => {
+              wantsPlay = true;
+              try {
+                ytPlayerRef.current?.setPlaybackRate?.(speedRef.current);
+                ytPlayerRef.current?.playVideo?.();
+              } catch {
+                /* noop */
+              }
+            },
+            pause: () => {
+              wantsPlay = false;
+              try {
+                ytPlayerRef.current?.pauseVideo?.();
+              } catch {
+                /* noop */
+              }
+            },
+          };
+          attachHandlerRef.current = attachYouTubeHandler;
+        };
 
         const renderNativeTrack = async (score: any, idx: number, onDone: (durationMs: number) => void) => {
           const req = ++synthRequestRef.current;
@@ -573,6 +733,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           if (list.length > 0) applySelectedTrack(at, score, 0);
           if (effectiveSource === 'stems') {
             if (stemsInfo) attachExternalHandler(stemsInfo.durationMs);
+            setLoading(false);
+            return;
+          }
+          if (effectiveSource === 'youtube') {
+            const dur = ytDurationRef.current || Number(ytPlayerRef.current?.getDuration?.() || 0) * 1000 || 1;
+            attachYouTubeHandler(dur);
+            lastPlayerPosRef.current = -1;
+            lastPlayerPlayingRef.current = null;
             setLoading(false);
             return;
           }
@@ -635,6 +803,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       synthRequestRef.current += 1;
       settingsRef.current = null;
       attachHandlerRef.current = null;
+      try {
+        ytPlayerRef.current?.pauseVideo?.();
+      } catch {
+        /* noop */
+      }
       const at = apiRef.current;
       apiRef.current = null;
       scoreRef.current = null;
@@ -645,10 +818,57 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song.id, effectiveSource, stemsInfo?.durationMs, nativeFallback]);
+  }, [song.id, effectiveSource, stemsInfo?.durationMs, nativeFallback, ytReady]);
 
-  /* Sincroniza el cursor de alphaTab con la posición del motor nativo */
+  /* Sincroniza el cursor de alphaTab con la posición del motor nativo o del vídeo */
   useEffect(() => {
+    if (alphaMode === 'youtube') {
+      if (!ytReady) return;
+      let cancelled = false;
+      let timer: number | undefined;
+      const tick = () => {
+        if (cancelled) return;
+        const p = ytPlayerRef.current;
+        const inst = (apiRef.current?.player as any)?.instance;
+        const out = inst?.output;
+        if (p && out && typeof out.updatePosition === 'function') {
+          let cur = 0;
+          try {
+            cur = Number(p.getCurrentTime?.() || 0) * 1000;
+          } catch {
+            cur = 0;
+          }
+          if (Number.isFinite(cur)) ytTimeMsRef.current = cur;
+          const ms = Number.isFinite(cur) ? cur : ytTimeMsRef.current;
+          const playingNow = ytStateRef.current === 1;
+          if (Math.abs(ms - lastPlayerPosRef.current) > 0.5 || playingNow !== lastPlayerPlayingRef.current) {
+            lastPlayerPosRef.current = ms;
+            lastPlayerPlayingRef.current = playingNow;
+            out.updatePosition(ms);
+          }
+          if (ytStateRef.current === 0 && atPlayingRef.current) {
+            const endMs = ytDurationRef.current || ms;
+            out.updatePosition(endMs);
+            if (!loopingRef.current && finishedPollsRef.current >= 1) {
+              try {
+                apiRef.current?.pause();
+              } catch {
+                /* noop */
+              }
+            }
+            finishedPollsRef.current += 1;
+          } else {
+            finishedPollsRef.current = 0;
+          }
+        }
+        timer = window.setTimeout(tick, 100);
+      };
+      void tick();
+      return () => {
+        cancelled = true;
+        if (timer) window.clearTimeout(timer);
+      };
+    }
     const shouldPoll =
       (alphaMode === 'stems' && !!stemsInfo) || (alphaMode === 'tab-native' && synthReady);
     if (!shouldPoll) return;
@@ -694,7 +914,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       if (timer) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alphaMode, stemsInfo, synthReady, synthDurationMs]);
+  }, [alphaMode, stemsInfo, synthReady, synthDurationMs, ytReady]);
 
   function selectTrack(idx: number) {
     if (synthBusy) return;
@@ -923,6 +1143,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     atPlayingRef.current = false;
     clickEngine.stopAll();
     nextBeatRef.current = -1;
+    if (alphaMode === 'youtube') {
+      try {
+        ytPlayerRef.current?.pauseVideo?.();
+        ytPlayerRef.current?.seekTo?.(0, true);
+      } catch {
+        /* noop */
+      }
+    }
     if (externalActive) void api.stopStems().catch(() => undefined);
   }
 
@@ -931,6 +1159,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     setSpeed(value);
     if (atPlayingRef.current) {
       maxSpeedRef.current = Math.max(maxSpeedRef.current, value);
+    }
+    if (alphaMode === 'youtube') {
+      try {
+        ytPlayerRef.current?.setPlaybackRate?.(value);
+      } catch {
+        /* noop */
+      }
+      return;
     }
     if (nativeSpeedActive) {
       void api.setStemSpeed(value).catch((err) => onNotify(`No se pudo cambiar la velocidad: ${String(err)}`));
@@ -967,11 +1203,15 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     }
   }
 
-  function chooseSource(src: 'stems' | 'tab') {
+  function chooseSource(src: 'stems' | 'tab' | 'youtube') {
     if (src === effectiveSource) return;
     setSourceChoice(src);
     if (src === 'tab') {
       void api.stopStems().catch(() => undefined);
+    } else if (src === 'youtube') {
+      void api.stopStems().catch(() => undefined);
+      clickEngine.stopAll();
+      nextBeatRef.current = -1;
     } else {
       void api.setStemSpeed(speedRef.current).catch(() => undefined);
       // Al volver de la fuente Tab el motor tiene el synth del tab cargado:
@@ -1179,6 +1419,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   <strong>{formatMs(time)}</strong> / {formatMs(duration)}
                   {alphaMode === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
                   {alphaMode === 'tab-native' && <span className="source-tag">Tab · synth nativo</span>}
+                  {alphaMode === 'youtube' && <span className="source-tag">YouTube · sync tab</span>}
                   {countingIn && <span className="source-tag countin-tag">Cuenta atrás…</span>}
                 </div>
                 <div
@@ -1239,9 +1480,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 <output>{`${speed.toFixed(2)}×`}</output>
               </label>
               <span className="hint">
-                {nativeSpeedActive
-                  ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
-                  : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
+                {alphaMode === 'youtube'
+                  ? 'En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.'
+                  : nativeSpeedActive
+                    ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
+                    : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
               </span>
             </div>
             <div className="practice-tools" role="group" aria-label="Herramientas de práctica">
@@ -1301,6 +1544,65 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               </div>
             </div>
           </div>
+
+          <section className="card youtube-card" aria-labelledby="yt-title">
+            <div className="yt-head">
+              <div>
+                <h2 id="yt-title">Vídeo de YouTube</h2>
+                <p className="hint">Opcional: sincroniza la tab con un vídeo de YouTube (iframe + cursor), sin descargar su audio.</p>
+              </div>
+              {ytReady && (
+                <span className="chip chip-ok">{alphaMode === 'youtube' ? 'Fuente activa' : 'Vídeo listo'}</span>
+              )}
+            </div>
+            <div className="yt-controls">
+              <input
+                className="text-input yt-url"
+                type="url"
+                value={ytUrl}
+                placeholder="https://www.youtube.com/watch?v=… o ID de 11 caracteres"
+                aria-label="Enlace o ID del vídeo de YouTube"
+                onChange={(e) => {
+                  setYtUrl(e.target.value);
+                  setYtError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void loadYouTubeVideo();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={ytLoading || !ytUrl.trim()}
+                onClick={() => void loadYouTubeVideo()}
+              >
+                {ytLoading ? 'Cargando vídeo…' : ytId ? 'Cargar otro' : 'Cargar vídeo'}
+              </button>
+              {ytReady && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${alphaMode === 'youtube' ? 'btn-secondary' : 'btn-primary'}`}
+                  onClick={() => chooseSource(alphaMode === 'youtube' ? (stemsReady ? 'stems' : 'tab') : 'youtube')}
+                >
+                  {alphaMode === 'youtube' ? 'Salir de YouTube' : 'Usar vídeo como fuente'}
+                </button>
+              )}
+            </div>
+            {ytError && <p className="banner-error yt-error" role="alert">{ytError}</p>}
+            <div className="yt-stage" hidden={!ytId && !ytLoading}>
+              <div ref={ytMountRef} className="yt-player" />
+            </div>
+            {ytReady && (
+              <p className="hint">
+                {alphaMode === 'youtube'
+                  ? `Sincronizado con la tab · duración del vídeo ${formatMs(ytDurationMs)} · controles en el transporte.`
+                  : `Vídeo cargado (${formatMs(ytDurationMs)}). Pulsa «Usar vídeo como fuente» para controlar la reproducción desde el transporte y sincronizar el cursor.`}
+              </p>
+            )}
+          </section>
         </div>
 
         <aside className="card stems-panel" aria-label="Audio y stems de la canción">
