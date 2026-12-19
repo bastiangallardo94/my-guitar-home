@@ -24,6 +24,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 pub use tuner::TunerStatus;
 
+pub const MAX_INPUT_CHANNELS: usize = 8;
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevices {
@@ -102,6 +104,24 @@ pub struct AudioDiagnostics {
     pub engine_sample_rate: Option<u32>,
     pub engine_error: Option<String>,
     pub checks: Vec<DiagnosticCheck>,
+}
+
+struct InputChannelMeters {
+    peaks: [AtomicU32; MAX_INPUT_CHANNELS],
+}
+
+impl InputChannelMeters {
+    fn new() -> Self {
+        Self {
+            peaks: std::array::from_fn(|_| AtomicU32::new(0)),
+        }
+    }
+
+    fn clear(&self) {
+        for peak in &self.peaks {
+            peak.store(0, Ordering::Relaxed);
+        }
+    }
 }
 
 struct NodeHandles {
@@ -207,6 +227,8 @@ pub struct AudioEngine {
     /// Indica si el motor actual ya tiene un StretchBank instalado.
     stretch_prepared: Arc<AtomicBool>,
     test_tone: Arc<AtomicBool>,
+    input_channel: Arc<AtomicU32>,
+    input_channel_meters: Arc<InputChannelMeters>,
 }
 
 impl Default for AudioEngine {
@@ -305,6 +327,8 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
     gain: Arc<AtomicU32>,
     mut tuner_tx: Producer<f32>,
     tuner_enabled: Arc<AtomicBool>,
+    input_channel: Arc<AtomicU32>,
+    channel_meters: Arc<InputChannelMeters>,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let channels = config.channels.max(1) as usize;
     let err_meter = Arc::clone(&meter);
@@ -313,15 +337,27 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
         move |data: &[T], _| {
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
             let tuner_on = tuner_enabled.load(Ordering::Relaxed);
+            let selected = input_channel.load(Ordering::Relaxed) as usize;
+            let mut peaks = [0f32; MAX_INPUT_CHANNELS];
             let mut peak = 0f32;
             for frame in data.chunks(channels) {
-                let raw = frame[0].to_f32();
+                for (c, sample) in frame.iter().enumerate().take(MAX_INPUT_CHANNELS) {
+                    peaks[c] = peaks[c].max(sample.to_f32().abs());
+                }
+                let raw = if selected < frame.len() {
+                    frame[selected].to_f32()
+                } else {
+                    frame[0].to_f32()
+                };
                 if tuner_on {
                     let _ = tuner_tx.push(raw.clamp(-4.0, 4.0));
                 }
                 let sample = raw * g;
                 peak = peak.max(sample.abs());
                 let _ = producer.push(sample.clamp(-4.0, 4.0));
+            }
+            for (i, p) in peaks.iter().enumerate() {
+                channel_meters.peaks[i].store(p.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
             meter.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         },
@@ -542,6 +578,8 @@ impl AudioEngine {
             tuner_join: Mutex::new(None),
             stretch_prepared: Arc::new(AtomicBool::new(false)),
             test_tone: Arc::new(AtomicBool::new(false)),
+            input_channel: Arc::new(AtomicU32::new(0)),
+            input_channel_meters: Arc::new(InputChannelMeters::new()),
         }
     }
 
@@ -612,6 +650,25 @@ impl AudioEngine {
             input: f32::from_bits(self.meter_in.load(Ordering::Relaxed)),
             output: f32::from_bits(self.meter_out.load(Ordering::Relaxed)),
         }
+    }
+
+    /// Selecciona qué canal de la entrada se envía al motor (0 = Canal 1).
+    pub fn set_input_channel(&self, channel: u32) {
+        self.input_channel.store(
+            channel.min((MAX_INPUT_CHANNELS - 1) as u32),
+            Ordering::Relaxed,
+        );
+    }
+
+    pub fn input_channel(&self) -> u32 {
+        self.input_channel.load(Ordering::Relaxed)
+    }
+
+    /// Picos recientes por canal de entrada (para diagnóstico y selector de canal).
+    pub fn input_channel_levels(&self) -> Vec<f32> {
+        (0..MAX_INPUT_CHANNELS)
+            .map(|i| f32::from_bits(self.input_channel_meters.peaks[i].load(Ordering::Relaxed)))
+            .collect()
     }
 
     pub fn tuner_status(&self) -> TunerStatus {
@@ -1072,6 +1129,7 @@ impl AudioEngine {
         }
         self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
         self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
+        self.input_channel_meters.clear();
         self.test_tone.store(false, Ordering::Relaxed);
         if let Ok(mut info) = self.info.lock() {
             info.running = false;
@@ -1303,6 +1361,8 @@ impl AudioEngine {
         let meter_in = Arc::clone(&self.meter_in);
         let meter_out = Arc::clone(&self.meter_out);
         let test_tone_for_stream = Arc::clone(&self.test_tone);
+        let input_channel_for_stream = Arc::clone(&self.input_channel);
+        let input_channel_meters_for_stream = Arc::clone(&self.input_channel_meters);
         let gain_in = Arc::clone(&self.gain_in);
         let gain_out = Arc::clone(&self.gain_out);
 
@@ -1373,6 +1433,8 @@ impl AudioEngine {
                             Arc::clone(&gain_in),
                             tuner_tx,
                             Arc::clone(&tuner_enabled_for_stream),
+                            Arc::clone(&input_channel_for_stream),
+                            Arc::clone(&input_channel_meters_for_stream),
                         ),
                         SampleFormat::I16 => build_input_stream::<i16>(
                             &in_device,
@@ -1382,6 +1444,8 @@ impl AudioEngine {
                             Arc::clone(&gain_in),
                             tuner_tx,
                             Arc::clone(&tuner_enabled_for_stream),
+                            Arc::clone(&input_channel_for_stream),
+                            Arc::clone(&input_channel_meters_for_stream),
                         ),
                         SampleFormat::U16 => build_input_stream::<u16>(
                             &in_device,
@@ -1391,6 +1455,8 @@ impl AudioEngine {
                             Arc::clone(&gain_in),
                             tuner_tx,
                             Arc::clone(&tuner_enabled_for_stream),
+                            Arc::clone(&input_channel_for_stream),
+                            Arc::clone(&input_channel_meters_for_stream),
                         ),
                         SampleFormat::I32 => build_input_stream::<i32>(
                             &in_device,
@@ -1400,6 +1466,8 @@ impl AudioEngine {
                             Arc::clone(&gain_in),
                             tuner_tx,
                             Arc::clone(&tuner_enabled_for_stream),
+                            Arc::clone(&input_channel_for_stream),
+                            Arc::clone(&input_channel_meters_for_stream),
                         ),
                         other => {
                             let _ = (audio_tx, tuner_tx);

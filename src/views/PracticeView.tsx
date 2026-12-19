@@ -593,6 +593,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       // arranca desde Práctica sin haber abierto antes la vista Guitarra.
       await api.setFxChain(toFxSpecs(loadStoredRig().nodes));
       await api.setAudioGains(prefs.inputGain, prefs.masterGain);
+      await api.setInputChannel(prefs.inputChannel).catch(() => undefined);
       await api.startAudio(prefs.input || undefined, prefs.output || undefined, prefs.inputGain, prefs.masterGain);
     }
     await api.playStems();

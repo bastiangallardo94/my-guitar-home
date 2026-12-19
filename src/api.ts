@@ -48,7 +48,8 @@ export const api = {
   stopAudio: () => invoke<void>('stop_audio'),
   audioStatus: () => invoke<EngineInfo>('audio_status'),
   audioLevels: () => invoke<Levels>('audio_levels'),
-  audioMeters: () => invoke<{ levels: Levels; tuner: TunerStatus }>('audio_meters'),
+  audioMeters: () => invoke<{ levels: Levels; tuner: TunerStatus; inputChannelLevels: number[] }>('audio_meters'),
+  setInputChannel: (channel: number) => invoke<void>('set_input_channel', { channel }),
   audioDiagnostics: (input?: string, output?: string) =>
     invoke<AudioDiagnostics>('audio_diagnostics', { input: input ?? null, output: output ?? null }),
   setTestTone: (enabled: boolean) => invoke<void>('set_test_tone', { enabled }),

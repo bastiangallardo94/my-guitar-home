@@ -430,6 +430,12 @@ export const EN: Record<string, string> = {
   'Tono de prueba activado (440 Hz).': 'Test tone on (440 Hz).',
   'Tono de prueba desactivado.': 'Test tone off.',
   'No se pudo cambiar el tono de prueba: {err}': 'Could not change the test tone: {err}',
+  'Canal de entrada': 'Input channel',
+  'Canal {n}': 'Channel {n}',
+  'Niveles por canal de entrada': 'Input channel levels',
+  'Hay señal en el Canal {n}.': 'Signal detected on Channel {n}.',
+  'Usar Canal {n}': 'Use Channel {n}',
+
   'Entrada no encontrada': 'Input not found',
   'Entrada predeterminada del sistema': 'System default input',
   'Entrada disponible': 'Input available',

@@ -787,3 +787,15 @@ html.practice-focus-mode .main { overflow: hidden; }
 }
 
 .seek-line-wrap { position: relative; }
+
+
+/* Canales de entrada en diagnóstico */
+.diag-channels-block { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-top: 10px; }
+.diag-channel-field { min-width: 130px; }
+.diag-channels { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.diag-channel { display: flex; flex-direction: column; gap: 3px; align-items: stretch; min-width: 88px; padding: 6px 8px; border: 1.5px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); font-size: .66rem; font-weight: 700; text-align: left; }
+.diag-channel.active { background: var(--accent-soft); box-shadow: 2px 2px 0 var(--accent); }
+.diag-channel small { font-family: var(--font-mono); font-size: .6rem; color: var(--text-3); text-align: right; }
+.diag-channel-meter { height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.diag-channel-meter i { display: block; height: 100%; background: var(--teal); border-radius: inherit; transition: width .08s linear; }
+.diag-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 9px; border: 1.5px solid var(--slider-fill); border-radius: 8px; background: var(--amber-soft); font-size: .76rem; font-weight: 700; }

@@ -94,9 +94,11 @@ export default function RigView({
   const [output, setOutput] = useState(initialPrefs.output);
   const [inputGain, setInputGain] = useState(Math.round(initialPrefs.inputGain * 100));
   const [masterGain, setMasterGain] = useState(Math.round(initialPrefs.masterGain * 100));
+  const [inputChannel, setInputChannel] = useState(initialPrefs.inputChannel ?? 0);
   const [running, setRunning] = useState(false);
   const [info, setInfo] = useState<EngineInfo | null>(null);
   const [levels, setLevels] = useState<Levels>({ input: 0, output: 0 });
+  const [channelLevels, setChannelLevels] = useState<number[]>([]);
   const [tuner, setTuner] = useState<TunerStatus>(EMPTY_TUNER);
   const [fxModels, setFxModels] = useState<Record<string, LoadedExtra>>({});
   const [modelBusy, setModelBusy] = useState(false);
@@ -126,8 +128,8 @@ export default function RigView({
   }, [allowedTypes, addType]);
 
   useEffect(() => {
-    storeAudioPrefsSoon({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100 });
-  }, [input, output, inputGain, masterGain]);
+    storeAudioPrefsSoon({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100, inputChannel });
+  }, [input, output, inputGain, masterGain, inputChannel]);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,6 +168,9 @@ export default function RigView({
         };
         setInput(pick(saved.input, dev.inputs, dev.defaultInput));
         setOutput(pick(saved.output, dev.outputs, dev.defaultOutput));
+        const savedChannel = Math.min(7, Math.max(0, Math.floor(saved.inputChannel ?? 0)));
+        setInputChannel(savedChannel);
+        void api.setInputChannel(savedChannel).catch(() => undefined);
         if (status.running) {
           setInfo(status);
           setRunning(true);
@@ -204,6 +209,7 @@ export default function RigView({
           output: Math.max(m.levels.output, prev.output * 0.8),
         }));
         setTuner(m.tuner);
+        setChannelLevels(m.inputChannelLevels ?? []);
       } catch {
         /* noop */
       }
@@ -407,6 +413,11 @@ export default function RigView({
     }
   }
 
+  function changeInputChannel(value: number) {
+    setInputChannel(value);
+    void api.setInputChannel(value).catch(() => undefined);
+  }
+
   function changeInputGain(value: number) {
     setInputGain(value);
     api.setAudioGains(value / 100, masterGain / 100).catch(() => undefined);
@@ -444,6 +455,7 @@ export default function RigView({
     setRunning(false);
     setToneOn(false);
     setLevels({ input: 0, output: 0 });
+    setChannelLevels([]);
     setTuner(EMPTY_TUNER);
     setInfo((prev) => (prev ? { ...prev, running: false } : prev));
     setDiagTick((v) => v + 1);
@@ -586,6 +598,21 @@ export default function RigView({
                       : t('Sin señal: toca la guitarra y revisa entrada, ganancia e interruptor INST.')
                     : t('Inicia el audio para ver la señal.')}
                 </span>
+                {running && (() => {
+                  const channels = Math.min(8, Math.max(2, diag.inputChannels ?? 2));
+                  const other = channelLevels.findIndex((v, i) => i < channels && i !== inputChannel && v > 0.04);
+                  if ((channelLevels[inputChannel] ?? 0) <= 0.02 && other >= 0) {
+                    return (
+                      <div className="diag-suggestion" role="status">
+                        <span>{t('Hay señal en el Canal {n}.', { n: other + 1 })}</span>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => changeInputChannel(other)}>
+                          {t('Usar Canal {n}', { n: other + 1 })}
+                        </button>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
               <div className="rig-actions diag-actions">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={diagBusy} onClick={() => setDiagTick((v) => v + 1)}>
@@ -594,6 +621,40 @@ export default function RigView({
                 <button type="button" className="btn btn-secondary btn-sm" disabled={!running} aria-pressed={toneOn} onClick={() => void toggleTestTone()}>
                   {toneOn ? t('Detener tono de prueba') : t('Probar salida (440 Hz)')}
                 </button>
+              </div>
+            </div>
+            <div className="diag-channels-block">
+              <label className="field diag-channel-field">
+                <span>{t('Canal de entrada')}</span>
+                <select
+                  className="select select-sm"
+                  value={inputChannel}
+                  onChange={(e) => changeInputChannel(Number(e.target.value))}
+                  aria-label={t('Canal de entrada')}
+                >
+                  {Array.from({ length: Math.min(8, Math.max(1, diag.inputChannels ?? 1)) }, (_, i) => (
+                    <option key={i} value={i}>{t('Canal {n}', { n: i + 1 })}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="diag-channels" role="group" aria-label={t('Niveles por canal de entrada')}>
+                {Array.from({ length: Math.min(8, Math.max(2, diag.inputChannels ?? 2)) }, (_, i) => {
+                  const value = channelLevels[i] ?? 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={`diag-channel ${i === inputChannel ? 'active' : ''}`}
+                      aria-pressed={i === inputChannel}
+                      onClick={() => changeInputChannel(i)}
+                      title={t('Usar Canal {n}', { n: i + 1 })}
+                    >
+                      <span>{t('Canal {n}', { n: i + 1 })}</span>
+                      <span className="diag-channel-meter"><i style={{ width: `${Math.min(100, Math.round(value * 100))}%` }} /></span>
+                      <small>{Math.round(value * 100)} %</small>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </>

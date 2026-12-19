@@ -339,6 +339,7 @@ fn audio_levels(state: State<AppState>) -> Levels {
 struct AudioMeters {
     levels: Levels,
     tuner: TunerStatus,
+    input_channel_levels: Vec<f32>,
 }
 
 /// Devuelve medidores y afinador en una sola llamada IPC para reducir el
@@ -348,7 +349,13 @@ fn audio_meters(state: State<AppState>) -> AudioMeters {
     AudioMeters {
         levels: state.audio.levels(),
         tuner: state.audio.tuner_status(),
+        input_channel_levels: state.audio.input_channel_levels(),
     }
+}
+
+#[tauri::command]
+fn set_input_channel(state: State<AppState>, channel: u32) {
+    state.audio.set_input_channel(channel);
 }
 
 #[tauri::command]
@@ -938,6 +945,7 @@ pub fn run() {
             audio_levels,
             audio_meters,
             audio_diagnostics,
+            set_input_channel,
             set_test_tone,
             set_tuner_enabled,
             set_audio_gains,
