@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Práctica · Modo Enfoque · My Guitar Home</title>
+<style>
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Fraunces";src:url("fonts/fraunces-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap}
+@font-face{font-family:"Anton";src:url("fonts/anton-latin-400-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root{
+  --bg:#efe8da;--surface:#faf6ec;--surface-2:#e9e1d1;--surface-3:#ddd3c1;
+  --border:#d3c8b5;--border-strong:#2a2520;--ink:#171411;--text:#171411;--text-2:#554d43;--text-3:#62584c;
+  --accent:#f2c230;--accent-ink:#171411;--accent-soft:#f8e6ab;--accent-text:#6b4900;
+  --teal:#3e6f62;--teal-soft:#d9e8e1;--teal-text:#284f44;--blue:#2f7fa6;--slider:#c9511f;--focus:#1d6a91;
+  --hard:#1d1a16;--shadow:4px 4px 0 var(--hard);
+  --r:14px;--font:"Inter",system-ui,sans-serif;--display:"Anton",Impact,sans-serif;--serif:"Fraunces",Georgia,serif;--mono:"JetBrains Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden}
+button,select,input{font:inherit}
+button{cursor:pointer}
+.icon{display:inline-flex;align-items:center;justify-content:center;line-height:1}
+
+/* Fondo tipo papel */
+.screen{height:100vh;overflow:hidden;position:relative;background:
+  radial-gradient(circle at 20% 10%,rgba(242,194,48,.12),transparent 28%),
+  radial-gradient(circle at 85% 80%,rgba(62,111,98,.10),transparent 34%),
+  var(--bg);display:flex;flex-direction:column}
+
+/* Barra superior app (oculta en enfoque) */
+.appbar{height:58px;display:flex;align-items:center;gap:18px;padding:0 22px;border-bottom:2px solid var(--border-strong);background:var(--surface);flex:none}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--display);font-size:1.2rem;letter-spacing:.02em}
+.brand-mark{width:30px;height:30px;border:2px solid var(--border-strong);border-radius:50%;background:var(--accent);display:grid;place-items:center;box-shadow:2px 2px 0 var(--hard);font-size:.95rem}
+.brand span span{color:var(--slider)}
+.nav{display:flex;gap:6px;margin-left:10px}
+.nav button{border:0;background:transparent;padding:8px 12px;border-radius:8px;font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.06em;color:var(--text-2)}
+.nav button.on{background:var(--surface-2);color:var(--ink);box-shadow:inset 0 -3px 0 var(--accent)}
+.appbar .spacer{flex:1}
+.top-chip{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:999px;padding:5px 11px;font-size:.72rem;font-weight:700;display:flex;align-items:center;gap:6px}
+
+/* Cabecera normal */
+.normal-head{padding:14px 24px 0;display:flex;justify-content:space-between;gap:16px;align-items:flex-end}
+.normal-head h1{font-family:var(--serif);font-weight:600;font-size:1.65rem;margin:3px 0}
+.eyebrow{font-family:var(--mono);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:700}
+.back{border:0;background:transparent;color:var(--text-2);font-weight:700;font-size:.78rem;padding:0}
+.normal-actions{display:flex;gap:8px}
+.btn{border:2px solid var(--border-strong);background:var(--surface);color:var(--ink);border-radius:9px;padding:8px 12px;font-weight:800;font-size:.76rem;box-shadow:2px 2px 0 var(--hard);display:inline-flex;align-items:center;gap:6px}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--hard)}
+.btn.primary{background:var(--accent)}
+.btn.ghost{box-shadow:none;border-color:transparent;background:transparent}
+.track-bar{display:flex;gap:8px;align-items:center;padding:10px 24px 0}
+.track-pill{border:1.5px solid var(--border-strong);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:.75rem;font-weight:700;box-shadow:2px 2px 0 var(--hard)}
+.track-pill.on{background:var(--accent-soft)}
+
+/* Workspace normal */
+.workspace{display:flex;gap:14px;padding:12px 24px 24px;flex:1;min-height:0}
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.viewer{flex:1;min-height:220px;border:2px solid var(--border-strong);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow);overflow:hidden;position:relative}
+.tab-scroll{height:100%;overflow:auto;padding:18px 22px 24px;scrollbar-gutter:stable}
+.side{width:300px;flex:none;display:flex;flex-direction:column;gap:12px}
+.card{border:2px solid var(--border-strong);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow);padding:14px}
+.card h3{margin:0 0 8px;font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;font-family:var(--mono)}
+.stem-row{display:flex;align-items:center;gap:7px;margin:9px 0;font-size:.78rem}
+.stem-row strong{width:60px}
+.stem-row input{flex:1;accent-color:var(--slider)}
+.mini{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:6px;width:24px;height:24px;font-weight:800;font-size:.68rem}
+.mini.on{background:var(--teal-soft)}
+.preset-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.preset-row .mini{width:auto;padding:0 8px;height:28px}
+.youtube-card{font-size:.76rem;color:var(--text-2)}
+
+/* Tablatura mock */
+.tab-system{margin-bottom:24px}
+.system-meta{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-family:var(--mono);font-size:.64rem;color:var(--text-3);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.system-meta .bar{background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:2px 6px;color:var(--text-2)}
+.tab{font-family:var(--mono);font-size:clamp(.7rem,1.08vw,.98rem);line-height:1.7;font-weight:600;color:var(--text);white-space:pre;overflow:hidden}
+.tab .note{background:var(--accent-soft);padding:1px 2px;border-radius:3px}
+.tab .barline{color:var(--text-3)}
+.tab .cursor-col{position:relative;background:linear-gradient(180deg,rgba(242,194,48,.18),rgba(242,194,48,.04));outline:2px solid var(--accent)}
+.tab .chord{color:var(--text-2)}
+
+/* Transporte: tarjeta en normal, dock flotante en enfoque */
+.transport{border:2px solid var(--border-strong);background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:11px 14px;display:flex;flex-direction:column;gap:8px;z-index:30}
+.transport-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.transport-buttons{display:flex;align-items:center;gap:6px}
+.tbtn{border:2px solid var(--border-strong);background:var(--surface-2);height:34px;min-width:34px;padding:0 9px;border-radius:8px;font-weight:800;font-size:.75rem;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:2px 2px 0 var(--hard)}
+.tbtn.on{background:var(--teal-soft);color:var(--teal-text)}
+.tbtn.play{width:42px;height:42px;border-radius:50%;padding:0;background:var(--accent);font-size:1rem}
+.tbtn.ghost{box-shadow:none;border-color:transparent;background:transparent}
+.seek-wrap{flex:1;min-width:240px;display:flex;flex-direction:column;gap:4px}
+.time-row{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:.68rem;font-weight:700;color:var(--text-2)}
+.time-row strong{color:var(--ink);font-size:.78rem}
+.seek-line{position:relative;height:16px;cursor:pointer}
+.seek-line::before{content:"";position:absolute;left:0;right:0;top:6px;height:5px;border-radius:4px;background:var(--surface-3);border:1px solid var(--border)}
+.seek-fill{position:absolute;left:0;top:6px;height:5px;width:24%;border-radius:4px;background:var(--slider);z-index:1}
+.seek-loop{position:absolute;left:22%;width:23%;top:2px;height:13px;border-radius:4px;background:rgba(62,111,98,.28);border:1.5px solid var(--teal);z-index:1}
+.seek-handle{position:absolute;top:-1px;width:15px;height:19px;border:1.5px solid var(--border-strong);border-radius:4px;background:var(--teal);color:#fff;font-size:.53rem;font-weight:900;display:grid;place-items:center;transform:translateX(-50%);z-index:2;font-family:var(--mono)}
+.seek-knob{position:absolute;top:2px;width:11px;height:11px;border-radius:50%;background:var(--surface);border:2px solid var(--ink);transform:translateX(-50%);z-index:3}
+.speed{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:.68rem;font-weight:700;color:var(--text-2)}
+.speed output{min-width:46px;text-align:center;color:var(--ink);background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:2px 4px}
+.tools-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1.5px dashed var(--border);padding-top:8px}
+
+/* Modo enfoque */
+body.mode-focus .appbar,
+body.mode-focus .normal-head,
+body.mode-focus .track-bar,
+body.mode-focus .side,
+body.mode-focus .normal-only{display:none!important}
+body.mode-focus .workspace{padding:0;height:100vh}
+body.mode-focus .main-col{height:100%}
+body.mode-focus .viewer{border:0;border-radius:0;box-shadow:none;background:transparent}
+body.mode-focus .tab-scroll{padding:80px max(36px,12vw) 190px;height:100vh}
+body.mode-focus .tab{font-size:clamp(.9rem,1.22vw,1.16rem);line-height:1.95}
+body.mode-focus .transport{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(920px,calc(100vw - 160px));backdrop-filter:blur(4px);background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:5px 5px 0 var(--hard),0 18px 50px rgba(23,20,17,.18)}
+body.mode-focus .transport .tools-row{display:none}
+
+/* HUD flotante */
+.focus-only{display:none!important}
+body.mode-focus .focus-only{display:flex!important}
+.hud-song{position:fixed;top:16px;left:20px;z-index:40;align-items:center;gap:10px;padding:8px 12px 8px 9px;border:2px solid var(--border-strong);border-radius:12px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:3px 3px 0 var(--hard)}
+.cover{width:38px;height:38px;border-radius:8px;border:1.5px solid var(--border-strong);background:linear-gradient(135deg,var(--accent),var(--slider));display:grid;place-items:center;font-family:var(--display);font-size:.9rem;color:var(--ink)}
+.hud-song strong{display:block;font-family:var(--serif);font-size:.92rem;line-height:1.1}
+.hud-song small{display:block;font-size:.68rem;color:var(--text-2);margin-top:2px}
+.track-chip{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:999px;padding:3px 8px;font-weight:700;font-size:.64rem;margin-left:4px;white-space:nowrap}
+.hud-view{position:fixed;top:16px;right:20px;z-index:40;align-items:center;gap:6px;padding:7px;border:2px solid var(--border-strong);border-radius:12px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:3px 3px 0 var(--hard)}
+.hud-btn{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:8px;height:34px;padding:0 10px;font-weight:800;font-size:.72rem;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.hud-btn:hover{background:var(--accent-soft)}
+.hud-btn.active{background:var(--accent)}
+.hud-btn.icon-only{width:34px;padding:0;justify-content:center}
+.zoom-val{font-family:var(--mono);font-size:.68rem;font-weight:700;min-width:42px;text-align:center}
+
+/* Botones flotantes acción */
+.fab-rail{position:fixed;right:22px;bottom:24px;z-index:42;flex-direction:row;gap:8px;align-items:center}
+.fab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:64px;height:62px;border:2px solid var(--border-strong);border-radius:12px;background:var(--surface);box-shadow:3px 3px 0 var(--hard);font-size:.61rem;font-weight:800;line-height:1.05;color:var(--ink)}
+.fab .ic{font-size:1.02rem}
+.fab:hover,.fab.active{background:var(--accent-soft);transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--hard)}
+.fab.active{background:var(--accent)}
+.fab kbd{position:absolute;top:-9px;right:-5px;background:var(--ink);color:var(--surface);border-radius:4px;padding:1px 4px;font-family:var(--mono);font-size:.52rem;border:1px solid var(--surface)}
+
+/* Paneles flotantes */
+.panel{position:fixed;right:22px;bottom:98px;z-index:50;width:min(400px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 180px));overflow:auto;border:2px solid var(--border-strong);border-radius:14px;background:var(--surface);box-shadow:5px 5px 0 var(--hard),0 20px 50px rgba(23,20,17,.2);padding:14px;display:none}
+.panel.open{display:block;animation:pop .12s ease-out}
+@keyframes pop{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px}
+.panel-head h2{font-family:var(--display);font-weight:400;font-size:1.25rem;text-transform:uppercase;margin:0}
+.panel-head p{margin:2px 0 0;font-size:.71rem;color:var(--text-2)}
+.panel-close{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:7px;width:28px;height:28px;font-weight:900}
+.panel .preset-row select{flex:1;min-width:0;border:1.5px solid var(--border-strong);border-radius:7px;padding:5px 7px;background:var(--surface);font-size:.74rem;font-weight:700}
+.chain-list{display:flex;flex-direction:column;gap:5px;margin:10px 0}
+.chain-item{display:flex;align-items:center;gap:8px;border:1.5px solid var(--border-strong);border-radius:8px;padding:6px 8px;background:var(--surface-2);font-size:.74rem;font-weight:700}
+.chain-item.sel{background:var(--accent-soft)}
+.chain-item .pos{font-family:var(--mono);font-size:.62rem;color:var(--text-3);width:18px}
+.chain-item .name{flex:1}
+.switch{width:30px;height:16px;border-radius:99px;border:1.5px solid var(--border-strong);background:var(--surface);position:relative;flex:none}
+.switch.on{background:var(--teal)}
+.switch::after{content:"";position:absolute;top:1px;left:1px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.switch.on::after{left:15px;background:#fff}
+.param{margin:7px 0;font-size:.72rem}
+.param .lab{display:flex;justify-content:space-between;font-weight:700;color:var(--text-2);margin-bottom:2px}
+.param input{width:100%;accent-color:var(--slider)}
+.panel-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1.5px dashed var(--border);padding-top:10px;margin-top:10px;font-size:.7rem;color:var(--text-2)}
+.shortcut-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:.73rem;align-items:center}
+.shortcut-grid kbd{font-family:var(--mono);font-size:.65rem;background:var(--surface-2);border:1.5px solid var(--border-strong);border-radius:5px;padding:2px 5px;justify-self:start;font-weight:700;white-space:nowrap}
+.hint{font-size:.7rem;color:var(--text-2);line-height:1.4}
+.src-toggle{display:flex;gap:6px;margin-bottom:8px}
+.src-toggle .mini{width:auto;padding:0 9px;height:28px}
+.stem-row .note{font-size:.64rem;color:var(--text-3);margin-left:auto}
+.toggle-line{display:flex;justify-content:space-between;align-items:center;font-size:.74rem;font-weight:700;margin:8px 0}
+.toast{position:fixed;left:50%;bottom:116px;transform:translateX(-50%);z-index:60;border:2px solid var(--border-strong);background:var(--ink);color:var(--surface);border-radius:10px;padding:8px 13px;font-size:.74rem;font-weight:700;box-shadow:3px 3px 0 var(--accent);opacity:0;pointer-events:none;transition:opacity .15s}
+.toast.show{opacity:1}
+body:not(.mode-focus) .dock-note{display:none}
+
+@media (max-width:1100px){
+  body.mode-focus .transport{width:calc(100vw - 32px);bottom:94px}
+  body.mode-focus .fab-rail{left:50%;right:auto;transform:translateX(-50%);bottom:18px}
+  body.mode-focus .tab-scroll{padding:76px 28px 256px}
+  .side{display:none}
+}
+@media (max-width:760px){
+  .fab{width:54px;height:52px;font-size:.55rem}
+  .hud-song .track-chip{display:none}
+  body.mode-focus .transport{padding:8px 10px}
+  .speed{display:none}
+  .seek-wrap{min-width:140px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="mode-focus">
+<div class="screen">
+  <!-- Cromo vista normal -->
+  <div class="appbar normal-only">
+    <div class="brand"><span class="brand-mark">♪</span><span>My Guitar <span>Home</span></span></div>
+    <nav class="nav" aria-label="Navegación de ejemplo">
+      <button>Buscar</button><button>Biblioteca</button><button class="on">Práctica</button><button>Guitarra</button>
+    </nav>
+    <span class="spacer"></span>
+    <span class="top-chip">● Motor activo · 48 kHz</span>
+    <button class="hud-btn icon-only" title="Ajustes">⚙</button>
+  </div>
+
+  <header class="normal-head normal-only">
+    <div>
+      <button class="back">← Biblioteca</button>
+      <div class="eyebrow">Práctica</div>
+      <h1>Luces de Neón</h1>
+      <div class="hint">Los Autopistas · tab .gp5 · stems separados en este equipo</div>
+    </div>
+    <div class="normal-actions">
+      <button class="btn" onclick="openPanel('pedalboard')">🎛 Pedalboard rápido</button>
+      <button class="btn primary" onclick="toggleFocus()">⛶ Pantalla completa</button>
+    </div>
+  </header>
+
+  <div class="track-bar normal-only">
+    <span class="eyebrow" style="margin-right:4px">Pistas</span>
+    <button class="track-pill on"><strong>Guitarra</strong> · E standard</button>
+    <button class="track-pill"><strong>Bajo</strong> · 4 cuerdas</button>
+    <button class="track-pill"><strong>Batería</strong> · Percusión</button>
+  </div>
+
+  <!-- HUD enfoque -->
+  <div class="hud-song focus-only">
+    <div class="cover">♪</div>
+    <div>
+      <strong>Luces de Neón</strong>
+      <small>Los Autopistas · <span id="hudTime">00:12 / 02:34</span></small>
+    </div>
+    <button class="track-chip" onclick="openPanel('tracks')" title="Cambiar pista (T)">Guitarra · E standard ▾</button>
+  </div>
+  <div class="hud-view focus-only">
+    <button class="hud-btn icon-only" title="Reducir zoom" onclick="zoom(-0.05)">−</button>
+    <span class="zoom-val" id="zoomVal">115 %</span>
+    <button class="hud-btn icon-only" title="Aumentar zoom" onclick="zoom(0.05)">+</button>
+    <button class="hud-btn" title="Ajustes de vista" onclick="openPanel('view')">Vista</button>
+    <button class="hud-btn active" title="Salir de pantalla completa (Esc)" onclick="toggleFocus()">⛶ Salir</button>
+  </div>
+
+  <div class="workspace">
+    <div class="main-col">
+      <div class="viewer">
+        <div class="tab-scroll" id="tabScroll">
+          <div id="tabContent"></div>
+        </div>
+      </div>
+
+      <!-- Transporte compartido: tarjeta normal / dock flotante -->
+      <div class="transport" role="region" aria-label="Controles de reproducción">
+        <div class="transport-row">
+          <div class="transport-buttons">
+            <button class="tbtn" title="Detener" onclick="toast('Detener')">■</button>
+            <button class="tbtn play" id="playBtn" title="Reproducir / pausar (Espacio)" onclick="togglePlay()">▶</button>
+            <button class="tbtn on" id="loopBtn" title="Bucle (L)" aria-pressed="true" onclick="toggleLoop()">⟲ <span class="dock-label">Bucle</span></button>
+            <button class="tbtn" title="Marcar A ([)" onclick="toast('Punto A marcado en 00:12')">A</button>
+            <button class="tbtn" title="Marcar B (])" onclick="toast('Punto B marcado en 00:47')">B</button>
+            <button class="tbtn ghost" title="Volver al inicio del bucle (Backspace)" onclick="toast('Volver al inicio del bucle')">↺</button>
+          </div>
+          <div class="seek-wrap">
+            <div class="time-row">
+              <span><strong id="timeNow">00:12</strong> / 02:34 <span class="dock-note" style="margin-left:8px">Stems · motor nativo</span></span>
+              <span>94 BPM</span>
+            </div>
+            <div class="seek-line" title="Arrastra A/B; clic para buscar" onclick="seekClick(event)">
+              <span class="seek-loop"></span>
+              <span class="seek-handle" style="left:22%">A</span>
+              <span class="seek-handle" style="left:45%">B</span>
+              <span class="seek-fill" id="seekFill"></span>
+              <span class="seek-knob" id="seekKnob" style="left:24%"></span>
+            </div>
+          </div>
+          <div class="speed" aria-label="Velocidad">
+            <button class="tbtn icon-only" style="min-width:28px;height:28px;padding:0" title="Bajar velocidad (-)" onclick="changeSpeed(-0.05)">−</button>
+            <output id="speedVal">0.80×</output>
+            <button class="tbtn icon-only" style="min-width:28px;height:28px;padding:0" title="Subir velocidad (+)" onclick="changeSpeed(0.05)">+</button>
+          </div>
+        </div>
+        <div class="tools-row">
+          <button class="tbtn on" title="Metrónomo (N)" onclick="toggleTool(this)">🥁 Metrónomo</button>
+          <button class="tbtn" title="Count-in (C)" onclick="toggleTool(this)">⏱ Count-in</button>
+          <button class="tbtn" title="Speed trainer" onclick="openPanel('tools')">📈 Speed trainer</button>
+          <span class="hint" style="margin-left:auto">A 00:12 · B 00:47 · <span id="focusHint">Pulsa <strong>F</strong> para pantalla completa</span></span>
+        </div>
+      </div>
+
+      <div class="card youtube-card normal-only">
+        <h3>Vídeo de YouTube</h3>
+        <div class="hint">Opcional: pega un enlace y usa el vídeo como fuente sincronizada con la tab.</div>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <h3>Canción y stems</h3>
+        <div class="src-toggle"><button class="mini on">Stems</button><button class="mini">Tab (MIDI)</button></div>
+        <div class="preset-row">
+          <button class="mini on">Sin guitarra</button><button class="mini">Solo guitarra</button><button class="mini">Todo</button>
+        </div>
+        <div class="stem-row"><strong>Voces</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="82"></div>
+        <div class="stem-row"><strong>Batería</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="88"></div>
+        <div class="stem-row"><strong>Bajo</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="78"></div>
+        <div class="stem-row"><strong>Guitarra</strong><button class="mini on">M</button><button class="mini">S</button><input type="range" value="0"></div>
+        <p class="hint">Guitarra fuera — suena tu guitarra.</p>
+      </div>
+      <div class="card">
+        <h3>Tu guitarra</h3>
+        <p class="hint">Scarlett 2i2 USB · entrada 1 · 48 kHz</p>
+        <div class="preset-row"><button class="btn" onclick="openPanel('pedalboard')">🎛 Abrir pedalboard rápido</button></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Botones flotantes -->
+  <div class="fab-rail focus-only" role="group" aria-label="Paneles flotantes">
+    <button class="fab" data-fab="pedalboard" onclick="togglePanel('pedalboard')" title="Pedalboard flotante"><span class="ic">🎛</span>Pedalboard</button>
+    <button class="fab" data-fab="tools" onclick="togglePanel('tools')" title="Herramientas de práctica"><span class="ic">🛠</span>Herramientas</button>
+    <button class="fab" data-fab="mix" onclick="togglePanel('mix')" title="Mezcla y stems"><span class="ic">🎚</span>Mezcla</button>
+    <button class="fab" data-fab="source" onclick="togglePanel('source')" title="Fuente y vídeo"><span class="ic">♪</span>Fuente</button>
+    <button class="fab" data-fab="shortcuts" onclick="togglePanel('shortcuts')" title="Atajos de teclado (?)"><span class="ic">?</span>Atajos</button>
+  </div>
+
+  <!-- Paneles flotantes -->
+  <section class="panel" id="panel-pedalboard" role="dialog" aria-label="Pedalboard flotante">
+    <div class="panel-head">
+      <div><h2>Pedalboard</h2><p>Rig actual · cambios en tiempo real</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="preset-row">
+      <select aria-label="Preset"><option>Crunch (Mi rig)</option><option>Riff Crudo</option><option>Arcade 8-bit</option></select>
+      <select aria-label="Tema" style="max-width:110px"><option>Garaje 91</option><option>Chip 8</option><option>Fotocopia</option></select>
+    </div>
+    <div class="chain-list">
+      <div class="chain-item"><span class="pos">1</span><span class="name">Noise Gate</span><span class="switch on"></span></div>
+      <div class="chain-item"><span class="pos">2</span><span class="name">Compresor</span><span class="switch on"></span></div>
+      <div class="chain-item sel"><span class="pos">3</span><span class="name">Overdrive</span><span class="switch on"></span></div>
+      <div class="chain-item"><span class="pos">4</span><span class="name">Amp NAM</span><span class="switch on"></span></div>
+      <div class="chain-item"><span class="pos">5</span><span class="name">Cabinet IR</span><span class="switch on"></span></div>
+      <div class="chain-item"><span class="pos">6</span><span class="name">Delay</span><span class="switch"></span></div>
+      <div class="chain-item"><span class="pos">7</span><span class="name">Reverb</span><span class="switch"></span></div>
+    </div>
+    <div style="border-top:1.5px dashed var(--border);padding-top:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:.8rem">Overdrive</strong><span class="eyebrow">Ganancia</span></div>
+      <div class="param"><div class="lab"><span>Ganancia</span><span>55 %</span></div><input type="range" value="55"></div>
+      <div class="param"><div class="lab"><span>Tono</span><span>50 %</span></div><input type="range" value="50"></div>
+      <div class="param"><div class="lab"><span>Nivel</span><span>65 %</span></div><input type="range" value="65"></div>
+    </div>
+    <div class="panel-foot"><span>Se guarda y aplica al motor al instante.</span><button class="btn primary">Abrir completo →</button></div>
+  </section>
+
+  <section class="panel" id="panel-tools" role="dialog" aria-label="Herramientas de práctica">
+    <div class="panel-head">
+      <div><h2>Herramientas</h2><p>Bucle, metrónomo, count-in y trainer</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="toggle-line"><span>🥁 Metrónomo <kbd>N</kbd></span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span>⏱ Count-in <kbd>C</kbd></span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span>📈 Speed trainer</span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+    <div class="hint" style="margin:6px 0 10px">Sube automáticamente de 0.80× a 1.00× en pasos de 0.05× cada 20 s.</div>
+    <div class="panel-foot"><span>Bucle A–B: 00:12 → 00:47</span><button class="btn" onclick="openPanel('shortcuts')">Ver atajos (?)</button></div>
+  </section>
+
+  <section class="panel" id="panel-mix" role="dialog" aria-label="Mezcla y stems">
+    <div class="panel-head">
+      <div><h2>Mezcla</h2><p>Stems separados en este equipo</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="src-toggle"><button class="mini on">Stems</button><button class="mini">Tab (MIDI)</button></div>
+    <div class="preset-row">
+      <button class="mini on">Sin guitarra</button><button class="mini">Solo guitarra</button><button class="mini">Todo</button>
+    </div>
+    <div class="stem-row"><strong>Voces</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="82"></div>
+    <div class="stem-row"><strong>Batería</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="88"></div>
+    <div class="stem-row"><strong>Bajo</strong><button class="mini">M</button><button class="mini">S</button><input type="range" value="78"></div>
+    <div class="stem-row"><strong>Guitarra</strong><button class="mini on">M</button><button class="mini">S</button><input type="range" value="0"><span class="note">fuera</span></div>
+    <div class="panel-foot"><span>Exportar backing</span><span><button class="mini">WAV</button> <button class="btn">Exportar</button></span></div>
+  </section>
+
+  <section class="panel" id="panel-source" role="dialog" aria-label="Fuente y vídeo">
+    <div class="panel-head">
+      <div><h2>Fuente</h2><p>Audio de la canción, tab o vídeo</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="src-toggle"><button class="mini on">Stems · motor nativo</button><button class="mini">Tab · synth nativo</button></div>
+    <div class="param"><div class="lab"><span>Vídeo de YouTube (opcional)</span><span>iframe + cursor</span></div><input type="url" placeholder="https://www.youtube.com/watch?v=…" style="width:100%;border:1.5px solid var(--border-strong);border-radius:7px;padding:7px;font-size:.75rem"></div>
+    <div class="panel-foot"><span>El audio se sincroniza con el transporte.</span><button class="btn primary">Cargar vídeo</button></div>
+  </section>
+
+  <section class="panel" id="panel-view" role="dialog" aria-label="Ajustes de vista">
+    <div class="panel-head">
+      <div><h2>Vista</h2><p>Zoom, layout y flotantes</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="toggle-line"><span>Zoom</span><span class="speed"><button class="mini" onclick="zoom(-0.05)">−</button><span id="zoomVal2" style="font-family:var(--mono);font-weight:700;font-size:.72rem">115 %</span><button class="mini" onclick="zoom(0.05)">+</button></span></div>
+    <div class="toggle-line"><span>Ocultar controles al reproducir</span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span>Modo de layout</span><select class="mini" style="width:auto;height:28px"><option>Página</option><option>Continuo</option></select></div>
+    <div class="panel-foot"><span>Atajos con teclado: <kbd>F</kbd> enfoque · <kbd>Esc</kbd> salir</span><button class="btn" onclick="openPanel('shortcuts')">Atajos</button></div>
+  </section>
+
+  <section class="panel" id="panel-tracks" role="dialog" aria-label="Seleccionar pista">
+    <div class="panel-head">
+      <div><h2>Pistas</h2><p>Cambiar pista renderizada y sonora</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="chain-list">
+      <div class="chain-item sel"><span class="pos">1</span><span class="name">Guitarra · E standard</span><span class="note">activa</span></div>
+      <div class="chain-item"><span class="pos">2</span><span class="name">Bajo · 4 cuerdas</span></div>
+      <div class="chain-item"><span class="pos">3</span><span class="name">Batería · Percusión</span></div>
+    </div>
+    <div class="panel-foot"><span>Atajo: <kbd>T</kbd></span></div>
+  </section>
+
+  <section class="panel" id="panel-shortcuts" role="dialog" aria-label="Atajos de teclado">
+    <div class="panel-head">
+      <div><h2>Atajos</h2><p>Controles rápidos de práctica</p></div>
+      <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="shortcut-grid">
+      <kbd>Espacio</kbd><span>Reproducir / pausar</span>
+      <kbd>F</kbd><span>Entrar / salir de pantalla completa</span>
+      <kbd>Esc</kbd><span>Cerrar panel → salir de enfoque</span>
+      <kbd>L</kbd><span>Activar / desactivar bucle</span>
+      <kbd>[ / ]</kbd><span>Marcar punto A / B</span>
+      <kbd>Backspace</kbd><span>Volver al inicio del bucle</span>
+      <kbd>← / →</kbd><span>Mover cursor ±1 beat</span>
+      <kbd>Shift + ←/→</kbd><span>Mover límite A/B del bucle</span>
+      <kbd>S</kbd><span>Ciclar velocidad 0.5 → 1.25×</span>
+      <kbd>+ / −</kbd><span>Velocidad ±0.05×</span>
+      <kbd>N</kbd><span>Metrónomo</span>
+      <kbd>C</kbd><span>Count-in</span>
+      <kbd>M / Alt+M</kbd><span>Mutear / solo del stem enfocado</span>
+      <kbd>T</kbd><span>Selector de pistas</span>
+      <kbd>?</kbd><span>Abrir esta ayuda</span>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+const state = { playing: false, speed: 0.8, zoom: 1.15, time: 12, timer: null };
+const tabScroll = document.getElementById('tabScroll');
+const tabContent = document.getElementById('tabContent');
+
+function renderTab() {
+  const systems = [
+    { label: 'Intro · compases 1–4', rows: [
+      ['e','|-------------------|-------------------|-------------------|-------------------|'],
+      ['B','|-------------------|-------------------|-------------------|-------------------|'],
+      ['G','|-------------------|-------------------|-------------------|-------------------|'],
+      ['D','|-5---5---5---5-----|--7---7---7---7----|-------------------|-------------------|'],
+      ['A','|-5---5---5---5-----|--7---7---7---7----|--3---3---3---3----|--5---5---5---5----|'],
+      ['E','|-3---3---3---3-----|--5---5---5---5----|--3---3---3---3----|--5---5---5---5----|']
+    ]},
+    { label: 'Verso · compases 5–8', rows: [
+      ['e','|-------------------|-------------------|-------------------|-------------------|'],
+      ['B','|-------------------|-------------------|-------------------|-------------------|'],
+      ['G','|-------------------|-------------------|-------------------|-------------------|'],
+      ['D','|--9---9---9---9----|--7---7---7---7----|--5---5---5---5----|--7---7---7---7----|'],
+      ['A','|--9---9---9---9----|--7---7---7---7----|--5---5---5---5----|--7---7---7---7----|'],
+      ['E','|--7---7---7---7----|--5---5---5---5----|--3---3---3---3----|--5---5---5---5----|']
+    ]},
+    { label: 'Coro · compases 9–12', rows: [
+      ['e','|-------------------|-------------------|-------------------|-------------------|'],
+      ['B','|-------------------|-------------------|-------------------|-------------------|'],
+      ['G','|-------------------|-------------------|-------------------|-------------------|'],
+      ['D','|--7---7---7---7----|--9---9---9---9----|--5---5---5---5----|--7---7---7---7----|'],
+      ['A','|--7---7---7---7----|--9---9---9---9----|--5---5---5---5----|--7---7---7---7----|'],
+      ['E','|--5---5---5---5----|--7---7---7---7----|--3---3---3---3----|--5---5---5---5----|']
+    ]}
+  ];
+  tabContent.innerHTML = systems.map((s, si) => `
+    <div class="tab-system">
+      <div class="system-meta"><span>${s.label}</span><span class="bar">E standard · 94 BPM</span></div>
+      <div class="tab">${s.rows.map((r, i) => `${i === 0 ? '  ' : ''}${r[0]} ${r[1]}`).join('\n')}</div>
+    </div>`).join('');
+}
+renderTab();
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 1600);
+}
+function toggleFocus() {
+  const focus = !document.body.classList.contains('mode-focus');
+  document.body.classList.toggle('mode-focus', focus);
+  document.getElementById('focusHint').textContent = focus ? 'Pulsa F para salir' : 'Pulsa F para pantalla completa';
+  document.getElementById('tabScroll').scrollTop = 0;
+  toast(focus ? 'Modo enfoque activado' : 'Vista normal');
+}
+function togglePlay() {
+  state.playing = !state.playing;
+  document.getElementById('playBtn').textContent = state.playing ? '❚❚' : '▶';
+  if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  if (state.playing) {
+    state.timer = setInterval(() => {
+      state.time = (state.time + 0.1 * state.speed) % 154;
+      updateTime();
+    }, 100);
+  }
+}
+function updateTime() {
+  const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const now = fmt(state.time);
+  document.getElementById('timeNow').textContent = now;
+  document.getElementById('hudTime').textContent = `${now} / 02:34`;
+  const pct = Math.max(0, Math.min(100, (state.time / 154) * 100));
+  document.getElementById('seekFill').style.width = pct + '%';
+  document.getElementById('seekKnob').style.left = pct + '%';
+}
+function seekClick(e) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  state.time = ((e.clientX - rect.left) / rect.width) * 154;
+  updateTime();
+}
+function toggleLoop() {
+  const b = document.getElementById('loopBtn');
+  const on = !b.classList.contains('on');
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  toast(on ? 'Bucle activado' : 'Bucle desactivado');
+}
+function changeSpeed(delta) {
+  state.speed = Math.max(0.5, Math.min(1.25, Math.round((state.speed + delta) * 100) / 100));
+  document.getElementById('speedVal').textContent = state.speed.toFixed(2) + '×';
+}
+function toggleTool(btn) { btn.classList.toggle('on'); toast(btn.textContent.trim() + (btn.classList.contains('on') ? ' activado' : ' desactivado')); }
+function zoom(delta) {
+  state.zoom = Math.max(0.85, Math.min(1.5, Math.round((state.zoom + delta) * 100) / 100));
+  const pct = Math.round(state.zoom * 100) + ' %';
+  document.getElementById('zoomVal').textContent = pct;
+  document.getElementById('zoomVal2').textContent = pct;
+  document.querySelectorAll('.tab').forEach((el) => { el.style.fontSize = `clamp(.7rem, ${(0.62 + (state.zoom - 0.85) * 0.9).toFixed(2)}vw, 1.35rem)`; });
+}
+function closePanels() {
+  document.querySelectorAll('.panel.open').forEach((p) => p.classList.remove('open'));
+  document.querySelectorAll('.fab.active').forEach((b) => b.classList.remove('active'));
+}
+function openPanel(name) {
+  const target = document.getElementById('panel-' + name);
+  const wasOpen = target && target.classList.contains('open');
+  closePanels();
+  if (target && !wasOpen) {
+    if (!document.body.classList.contains('mode-focus')) document.body.classList.add('mode-focus');
+    target.classList.add('open');
+    const fab = document.querySelector(`.fab[data-fab="${name}"]`);
+    if (fab) fab.classList.add('active');
+  }
+}
+function togglePanel(name) {
+  const target = document.getElementById('panel-' + name);
+  const wasOpen = target && target.classList.contains('open');
+  closePanels();
+  if (target && !wasOpen) {
+    target.classList.add('open');
+    const fab = document.querySelector(`.fab[data-fab="${name}"]`);
+    if (fab) fab.classList.add('active');
+  }
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.panel') || e.target.closest('button') || e.target.closest('select') || e.target.closest('input')) return;
+  closePanels();
+});
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  if (e.key === 'Escape') {
+    if (document.querySelector('.panel.open')) { closePanels(); return; }
+    if (document.body.classList.contains('mode-focus')) toggleFocus();
+    return;
+  }
+  if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlay(); return; }
+  if (e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFocus(); return; }
+  if (e.key.toLowerCase() === 'l') { toggleLoop(); return; }
+  if (e.key === '?') { openPanel('shortcuts'); return; }
+  if (e.key === 'n') { openPanel('tools'); return; }
+  if (e.key === 't') { openPanel('tracks'); return; }
+  if (e.key === '/' && e.shiftKey) { openPanel('shortcuts'); return; }
+  if (e.key === '[') { toast('Punto A marcado'); return; }
+  if (e.key === ']') { toast('Punto B marcado'); return; }
+  if (e.key === '+') { changeSpeed(0.05); return; }
+  if (e.key === '-') { changeSpeed(-0.05); return; }
+  if (e.key === 'Backspace') { e.preventDefault(); toast('Volver al inicio del bucle'); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    state.time = Math.max(0, Math.min(154, state.time + (e.key === 'ArrowRight' ? 0.5 : -0.5) * state.speed));
+    updateTime();
+  }
+});
+updateTime();
+</script>
+</body>
+</html>

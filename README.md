@@ -98,6 +98,7 @@ Flujo de stems: añade el audio en **Práctica → Canción y stems → Añadir 
 | [`docs/07-temas-de-pedales.md`](docs/07-temas-de-pedales.md) | Temas de pedales (piel + pack funcional), `theme.json`, guía para crear temas, nombres y marcas |
 | [`docs/08-licencias-en-simple.md`](docs/08-licencias-en-simple.md) | Licencias explicadas sin jerga y por qué se eligió GPL-3.0-or-later |
 | [`docs/09-accesibilidad.md`](docs/09-accesibilidad.md) | Auditoría axe-core, correcciones de contraste/foco/teclado y limitaciones |
+| [`docs/10-practica-enfoque.md`](docs/10-practica-enfoque.md) | Propuesta de diseño (pendiente de validar): controles estilo Songsterr, atajos y Modo Enfoque a pantalla completa con botones/paneles flotantes |
 | [`design/README.md`](design/README.md) | Guía del prototipo: mapa de pantallas, temas, modal rápido, cómo está construido y qué mirar |
 
 ## La propuesta en una tabla

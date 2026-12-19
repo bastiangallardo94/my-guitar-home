@@ -4,6 +4,8 @@
 
 `prototipo.html` es un mockup interactivo de alta fidelidad de **My Guitar Home** para validar la dirección visual, la navegación, los temas de pedales, el pedalboard rápido y los flujos antes de escribir la aplicación.
 
+`practica-enfoque.html` es el mockup independiente de la propuesta de **Práctica a pantalla completa (Modo Enfoque)** con controles/atajos estilo Songsterr y botones/paneles flotantes (pedalboard, herramientas, mezcla, fuente, vista y atajos). Se abre directamente en el navegador; alterna con `F` / botón «Pantalla completa» y prueba los paneles con los botones flotantes de abajo a la derecha. La especificación está en [`docs/10-practica-enfoque.md`](../docs/10-practica-enfoque.md).
+
 - **Cómo abrir localmente:** doble clic o `xdg-open design/prototipo.html` (Chrome/Chromium/Edge/Firefox recientes). No necesita servidor ni instalar nada; las fuentes se cargan desde `design/fonts/`. `index.html` redirige a `prototipo.html` conservando el hash (útil para GitHub Pages).
 - **Naturaleza:** archivo único con HTML + CSS + JavaScript embebidos, sin dependencias externas. No hay backend ni audio real: el transporte, los medidores, la separación de stems, los temas y los estados se simulan con JavaScript para poder recorrer los flujos.
 - **Pantallas:** `#buscar`, `#biblioteca`, `#practica`, `#guitarra`, `#ajustes`. También hay diálogos de importar, confirmación, onboarding, añadir efecto y **pedalboard rápido**.
