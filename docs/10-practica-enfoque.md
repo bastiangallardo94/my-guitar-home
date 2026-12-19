@@ -1,7 +1,7 @@
 # 10 · Práctica: controles estilo Songsterr y Modo Enfoque (pantalla completa)
 
-> **Estado:** propuesta de diseño para validar. No implementado todavía.
-> Mockup visual: [`design/practica-enfoque.html`](../design/practica-enfoque.html).
+> **Estado:** implementado (validado por el usuario). Mockup visual: [`design/practica-enfoque.html`](../design/practica-enfoque.html).
+> Decisiones validadas: botón **«Pantalla completa»**, pedalboard en **modal centrado**, botones flotantes **siempre visibles**, atajos de teclado incluidos, sin editor/revisiones y doble clic en beat para una fase posterior.
 
 ## 1. Objetivo y alcance
 

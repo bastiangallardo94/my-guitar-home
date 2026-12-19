@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as alphaTab from '@coderline/alphatab';
-import { api } from '../api';
+import { api, isTauri } from '../api';
 import { createSettings, loadSoundFontUrl, scoreTracks, type PlaybackSource } from '../lib/alpha';
 import { formatMs, instrumentLabel } from '../lib/format';
 import { loadAudioPrefs } from '../lib/audioPrefs';
@@ -152,14 +153,54 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [stats, setStats] = useState<PracticeStats | null>(null);
   const toolsRef = useRef(tools);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [focusMode, setFocusModeState] = useState(false);
+  type PracticePanel = 'tools' | 'view' | 'mix' | 'source' | 'shortcuts' | 'tracks';
+  const [activePanel, setActivePanel] = useState<PracticePanel | null>(null);
+  const [zoom, setZoom] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem('mgh.practiceView.v1');
+      const parsed = raw ? (JSON.parse(raw) as { zoom?: number }) : null;
+      const z = Number(parsed?.zoom);
+      return Number.isFinite(z) && z >= 0.85 && z <= 1.5 ? z : 1.15;
+    } catch {
+      return 1.15;
+    }
+  });
   const [nativeFallback, setNativeFallback] = useState(false);
   const [synthBusy, setSynthBusy] = useState(false);
   const [synthReady, setSynthReady] = useState(false);
   const [synthDurationMs, setSynthDurationMs] = useState(0);
+  const focusModeRef = useRef(false);
+  const zoomRef = useRef(zoom);
+  const dragLoopRef = useRef<'a' | 'b' | null>(null);
+  const shortcutHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   useEffect(() => {
     speedRef.current = speed;
   }, [speed]);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+    try {
+      window.localStorage.setItem('mgh.practiceView.v1', JSON.stringify({ zoom }));
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }, [zoom]);
+
+  useEffect(() => {
+    focusModeRef.current = focusMode;
+    document.documentElement.classList.toggle('practice-focus-mode', focusMode);
+    return () => {
+      document.documentElement.classList.remove('practice-focus-mode');
+    };
+  }, [focusMode]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutHandlerRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     toolsRef.current = tools;
@@ -456,6 +497,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   useEffect(() => {
     return () => {
       void api.unloadPlayer().catch(() => undefined);
+      document.documentElement.classList.remove('practice-focus-mode');
+      if (focusModeRef.current && isTauri()) {
+        void getCurrentWindow().setFullscreen(false).catch(() => undefined);
+      }
       try {
         ytPlayerRef.current?.destroy?.();
       } catch {
@@ -612,6 +657,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           alphaMode === 'tab-synth' ? 'tab' : alphaMode === 'tab-native' ? 'tab-native' : 'stems',
           soundFontUrl,
         );
+        settings.display.scale = zoomRef.current;
         settingsRef.current = settings;
         (settings.player as any).scrollElement = scrollRef.current ?? 'html';
         const at = new alphaTab.AlphaTabApi(hostRef.current, settings);
@@ -1358,159 +1404,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     updateMix(applyMixPreset(mix, preset));
   }
 
-  const progress = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
-  const anySolo = Object.values(mix).some((m) => m.solo);
-  const guitarMuted = Boolean(mix.guitar?.muted) && !anySolo;
-  const guitarOnly = Boolean(mix.guitar?.solo);
 
-  return (
-    <div className="view-inner wide">
-      <header className="practice-head">
-        <div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← {t('Biblioteca')}</button>
-          <span className="eyebrow">{t('Práctica')}</span>
-          <h1>{song.title}</h1>
-          <p className="subtitle">
-            {song.artist || t('Artista desconocido')} · tab .{song.tabFormat} ·{' '}
-            {stemsReady ? t('stems separados en este equipo') : t('tab con synth nativo del motor')}
-          </p>
-          <p className="hint practice-stats-line" aria-live="polite">
-            {statsSummary(stats, t)}
-          </p>
-        </div>
-        <div className="head-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>{t('Pedalboard rápido')}</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>{t('Pedalboard →')}</button>
-        </div>
-      </header>
+  const toolsControls = (
+    <>
 
-      {tracks.length > 0 && (
-        <div className="track-bar" role="group" aria-label={t('Pistas del tab')}>
-          <span className="filter-label">{t('Pistas')}</span>
-          {tracks.map((tr, i) => (
-            <button key={i} type="button" className="track-tab" aria-pressed={i === trackIndex} onClick={() => selectTrack(i)}>
-              <strong>{tr.name}</strong>
-              <small>{t(instrumentLabel(tr.instrument))}</small>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {error && <div className="banner-error" role="alert">{t(error)}</div>}
-
-      <div className="practice-layout">
-        <div className="practice-main">
-          <div className="card viewer">
-            {loading && (
-              <div className="viewer-loading">
-                {synthBusy ? t('Sintetizando pista con el motor nativo…') : t('Cargando tablatura…')}
-              </div>
-            )}
-            <div className="tab-scroll" ref={scrollRef}>
-              <div ref={hostRef} className="alpha-host" />
-            </div>
-          </div>
-
-          <div className="card transport" aria-label={t('Controles de reproducción')}>
-            <span className="sr-only" role="status" aria-live="polite">
-              {loading
-                ? t('Cargando tablatura')
-                : synthBusy
-                  ? t('Sintetizando pista')
-                  : countingIn
-                    ? t('Cuenta atrás')
-                    : playing
-                      ? t('Reproduciendo')
-                      : t('Detenido')}
-            </span>
-            <div className="transport-row">
-              <div className="transport-buttons">
-                <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label={t('Detener')}>■</button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-play"
-                  disabled={loading || synthBusy}
-                  onClick={togglePlay}
-                  aria-label={countingIn ? t('Cancelar cuenta atrás') : playing ? t('Pausar') : t('Reproducir')}
-                >
-                  {countingIn ? '…' : playing ? '❚❚' : '▶'}
-                </button>
-                <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>{t('Bucle')}</button>
-              </div>
-              <div className="seek-wrap">
-                <div className="time-row">
-                  <strong>{formatMs(time)}</strong> / {formatMs(duration)}
-                  {alphaMode === 'stems' && <span className="source-tag">{t('Stems · motor nativo')}</span>}
-                  {alphaMode === 'tab-native' && <span className="source-tag">{t('Tab · synth nativo')}</span>}
-                  {alphaMode === 'youtube' && <span className="source-tag">{t('YouTube · sync tab')}</span>}
-                  {countingIn && <span className="source-tag countin-tag">{t('Cuenta atrás…')}</span>}
-                </div>
-                <div
-                  className="progress-line seek-line"
-                  role="slider"
-                  tabIndex={0}
-                  aria-label={t('Posición de reproducción')}
-                  aria-valuemin={0}
-                  aria-valuemax={Math.round(duration)}
-                  aria-valuenow={Math.round(time)}
-                  aria-valuetext={t('{time} de {total}', { time: formatMs(time), total: formatMs(duration) })}
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    if (rect.width > 0 && duration > 0) {
-                      seekToMs(((e.clientX - rect.left) / rect.width) * duration);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      seekToMs(time + (e.key === 'ArrowRight' ? 1 : -1) * 5000);
-                    } else if (e.key === 'Home') {
-                      e.preventDefault();
-                      seekToMs(0);
-                    } else if (e.key === 'End') {
-                      e.preventDefault();
-                      seekToMs(duration);
-                    } else if (e.key === 'PageUp') {
-                      e.preventDefault();
-                      seekToMs(time + 10000);
-                    } else if (e.key === 'PageDown') {
-                      e.preventDefault();
-                      seekToMs(time - 10000);
-                    }
-                  }}
-                >
-                  <span style={{ width: `${progress}%` }} />
-                  {loopA && duration > 0 && (
-                    <i className="loop-marker marker-a" style={{ left: `${Math.min(100, Math.max(0, (loopA.ms / duration) * 100))}%` }} />
-                  )}
-                  {loopB && duration > 0 && (
-                    <i className="loop-marker marker-b" style={{ left: `${Math.min(100, Math.max(0, (loopB.ms / duration) * 100))}%` }} />
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="transport-row transport-row-2">
-              <label className="speed-wrap">
-                {t('Velocidad')}
-                <input
-                  type="range"
-                  min="0.5"
-                  max="1.25"
-                  step="0.05"
-                  value={speed}
-                  onChange={(e) => handleSpeed(Number(e.target.value))}
-                />
-                <output>{`${speed.toFixed(2)}×`}</output>
-              </label>
-              <span className="hint">
-                {alphaMode === 'youtube'
-                  ? t('En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.')
-                  : nativeSpeedActive
-                    ? t('Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.')
-                    : t('Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.')}
-              </span>
-            </div>
-            <div className="practice-tools" role="group" aria-label={t('Herramientas de práctica')}>
               <div className="tool-group ab-group">
                 <span className="tool-label">{t('Bucle A–B')}</span>
                 <button type="button" className="mini-tool" onClick={markA} disabled={loading || synthBusy} aria-label={t('Marcar punto A')}>A</button>
@@ -1568,7 +1465,500 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   </span>
                 )}
               </div>
+    </>
+  );
+
+  function togglePanel(panel: PracticePanel) {
+    setActivePanel((prev) => (prev === panel ? null : panel));
+  }
+
+  function closePanel() {
+    setActivePanel(null);
+  }
+
+  async function toggleFocusMode(next?: boolean) {
+    const target = next ?? !focusModeRef.current;
+    setFocusModeState(target);
+    focusModeRef.current = target;
+    if (!target) setActivePanel(null);
+    let handled = false;
+    if (isTauri()) {
+      try {
+        await getCurrentWindow().setFullscreen(target);
+        handled = true;
+      } catch {
+        handled = false;
+      }
+    }
+    if (!handled) {
+      try {
+        if (target) await document.documentElement.requestFullscreen?.();
+        else if (document.fullscreenElement) await document.exitFullscreen?.();
+      } catch {
+        /* el modo enfoque visual sigue funcionando aunque el SO rechace pantalla completa */
+      }
+    }
+    requestAnimationFrame(() => {
+      try {
+        apiRef.current?.resizeRender?.();
+      } catch {
+        /* noop */
+      }
+    });
+  }
+
+  function applyZoom(next: number) {
+    const z = Math.max(0.85, Math.min(1.5, Math.round(next * 100) / 100));
+    zoomRef.current = z;
+    setZoom(z);
+    const at = apiRef.current;
+    const settings = settingsRef.current;
+    if (at && settings) {
+      try {
+        settings.display.scale = z;
+        if (at.settings?.display) at.settings.display.scale = z;
+        at.updateSettings?.();
+        at.render?.();
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
+  function tickForMs(targetMs: number): number {
+    const maxMs = duration > 0 ? duration : targetMs;
+    const clamped = Math.max(0, Math.min(maxMs, targetMs));
+    const score = scoreRef.current;
+    if (score?.masterBars?.length) {
+      const QUARTER = 960;
+      let ticks = 0;
+      let elapsedMs = 0;
+      for (const mb of score.masterBars) {
+        const num = Number(mb.timeSignatureNumerator ?? 4) || 4;
+        const den = Number(mb.timeSignatureDenominator ?? 4) || 4;
+        const barTicks = num * (4 / den) * QUARTER;
+        const tempo = Number(mb.tempoAutomations?.[0]?.value);
+        const bpm = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
+        const barMs = (barTicks / QUARTER) * (60000 / bpm);
+        if (clamped <= elapsedMs + barMs) {
+          const frac = barMs > 0 ? (clamped - elapsedMs) / barMs : 0;
+          return Math.round(ticks + Math.max(0, Math.min(1, frac)) * barTicks);
+        }
+        ticks += barTicks;
+        elapsedMs += barMs;
+      }
+      return Math.round(ticks);
+    }
+    return Math.round((clamped / Math.max(1, maxMs)) * 4 * 4 * 960);
+  }
+
+  function updateLoopBoundary(kind: 'a' | 'b', ms: number) {
+    if (!(duration > 0)) return;
+    const clampMs = (v: number) => Math.max(0, Math.min(duration, v));
+    if (kind === 'a') {
+      const aMs = clampMs(ms);
+      const a: LoopPoint = { ms: aMs, tick: tickForMs(aMs) };
+      setLoopA(a);
+      if (loopB) {
+        const bMs = Math.max(aMs + 80, loopB.ms);
+        const b: LoopPoint = { ms: bMs, tick: Math.max(a.tick + 20, tickForMs(bMs)) };
+        setLoopB(b);
+        applyLoopRange(a, b);
+      } else {
+        applyLoopRange(a, null);
+      }
+    } else if (loopA) {
+      const bMs = Math.max(loopA.ms + 80, clampMs(ms));
+      const b: LoopPoint = { ms: bMs, tick: Math.max(loopA.tick + 20, tickForMs(bMs)) };
+      setLoopB(b);
+      applyLoopRange(loopA, b);
+    }
+  }
+
+  function handleBackToStart() {
+    if (countingInRef.current) cancelCountIn();
+    seekToMs(loopA && loopB ? loopA.ms : 0);
+  }
+
+  function toggleStemShortcut(kind: string, mode: 'mute' | 'solo') {
+    if (!stemKinds.includes(kind)) {
+      onNotify(t('No hay stem «{kind}» disponible en esta canción.', { kind: t(stemLabel(kind)) }));
+      return;
+    }
+    const current = mix[kind] ?? { gain: 1, muted: false, solo: false };
+    changeStem(kind, mode === 'mute' ? { muted: !current.muted } : { solo: !current.solo });
+  }
+
+  shortcutHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      if (target.getAttribute('role') === 'slider' && (e.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(e.key))) return;
+    }
+    if (quickOpen) return;
+    const key = e.key;
+    if (key === 'Escape') {
+      if (activePanel) {
+        e.preventDefault();
+        setActivePanel(null);
+        return;
+      }
+      if (focusMode) {
+        e.preventDefault();
+        void toggleFocusMode(false);
+      }
+      return;
+    }
+    if (e.altKey) {
+      if (key.toLowerCase() === 'm') {
+        e.preventDefault();
+        toggleStemShortcut('guitar', 'solo');
+      }
+      return;
+    }
+    const lower = key.toLowerCase();
+    if (key === ' ' || e.code === 'Space') {
+      e.preventDefault();
+      if (!loading && !synthBusy) togglePlay();
+      return;
+    }
+    if (lower === 'f') {
+      e.preventDefault();
+      void toggleFocusMode();
+      return;
+    }
+    if (lower === 'l') {
+      e.preventDefault();
+      toggleLoop();
+      return;
+    }
+    if (key === '[') {
+      e.preventDefault();
+      markA();
+      return;
+    }
+    if (key === ']') {
+      e.preventDefault();
+      markB();
+      return;
+    }
+    if (key === 'Backspace') {
+      e.preventDefault();
+      handleBackToStart();
+      return;
+    }
+    if (key === '?' || key === 'F1') {
+      e.preventDefault();
+      setActivePanel((prev) => (prev === 'shortcuts' ? null : 'shortcuts'));
+      return;
+    }
+    if (lower === 's') {
+      e.preventDefault();
+      const presets = [0.5, 0.75, 1, 1.25];
+      const next = presets.find((v) => v > speedRef.current + 0.001) ?? presets[0];
+      handleSpeed(next);
+      return;
+    }
+    if (key === '+' || key === '=') {
+      e.preventDefault();
+      handleSpeed(Math.min(1.25, Math.round((speedRef.current + 0.05) * 100) / 100));
+      return;
+    }
+    if (key === '-' || key === '_') {
+      e.preventDefault();
+      handleSpeed(Math.max(0.5, Math.round((speedRef.current - 0.05) * 100) / 100));
+      return;
+    }
+    if (lower === 'n') {
+      e.preventDefault();
+      toggleMetronome();
+      return;
+    }
+    if (lower === 'c') {
+      e.preventDefault();
+      toggleCountIn();
+      return;
+    }
+    if (lower === 'm') {
+      e.preventDefault();
+      toggleStemShortcut('guitar', 'mute');
+      return;
+    }
+    if (lower === 't') {
+      e.preventDefault();
+      if (focusMode) togglePanel('tracks');
+      return;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      e.preventDefault();
+      const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
+      const beatMs = 60000 / bpm;
+      const dir = key === 'ArrowRight' ? 1 : -1;
+      if (e.shiftKey) {
+        if (loopA && loopB) updateLoopBoundary('b', loopB.ms + dir * beatMs);
+        else seekToMs(time + dir * beatMs * (beatsPerBarRef.current || 4));
+      } else {
+        seekToMs(time + dir * beatMs);
+      }
+    }
+  };
+
+  const progress = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
+  const anySolo = Object.values(mix).some((m) => m.solo);
+  const guitarMuted = Boolean(mix.guitar?.muted) && !anySolo;
+  const guitarOnly = Boolean(mix.guitar?.solo);
+
+  return (
+    <div className={`view-inner wide ${focusMode ? 'practice-focus' : ''} ${activePanel ? `panel-${activePanel}-open` : ''}`}>
+      <header className="practice-head">
+        <div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← {t('Biblioteca')}</button>
+          <span className="eyebrow">{t('Práctica')}</span>
+          <h1>{song.title}</h1>
+          <p className="subtitle">
+            {song.artist || t('Artista desconocido')} · tab .{song.tabFormat} ·{' '}
+            {stemsReady ? t('stems separados en este equipo') : t('tab con synth nativo del motor')}
+          </p>
+          <p className="hint practice-stats-line" aria-live="polite">
+            {statsSummary(stats, t)}
+          </p>
+        </div>
+        <div className="head-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void toggleFocusMode(true)}>⛶ {t('Pantalla completa')}</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>{t('Pedalboard rápido')}</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>{t('Pedalboard →')}</button>
+        </div>
+      </header>
+
+      {tracks.length > 0 && (
+        <div className="track-bar" role="group" aria-label={t('Pistas del tab')}>
+          <span className="filter-label">{t('Pistas')}</span>
+          {tracks.map((tr, i) => (
+            <button key={i} type="button" className="track-tab" aria-pressed={i === trackIndex} onClick={() => selectTrack(i)}>
+              <strong>{tr.name}</strong>
+              <small>{t(instrumentLabel(tr.instrument))}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && <div className="banner-error" role="alert">{t(error)}</div>}
+
+      <div className="practice-layout">
+        <div className="practice-main">
+          <div className="card viewer">
+            {loading && (
+              <div className="viewer-loading">
+                {synthBusy ? t('Sintetizando pista con el motor nativo…') : t('Cargando tablatura…')}
+              </div>
+            )}
+            <div className="tab-scroll" ref={scrollRef}>
+              <div ref={hostRef} className="alpha-host" />
             </div>
+          </div>
+
+          <div className="card transport" aria-label={t('Controles de reproducción')}>
+            <span className="sr-only" role="status" aria-live="polite">
+              {loading
+                ? t('Cargando tablatura')
+                : synthBusy
+                  ? t('Sintetizando pista')
+                  : countingIn
+                    ? t('Cuenta atrás')
+                    : playing
+                      ? t('Reproduciendo')
+                      : t('Detenido')}
+            </span>
+            <div className="transport-row">
+              <div className="transport-buttons">
+                <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label={t('Detener')}>■</button>
+                <button type="button" className="btn btn-secondary" onClick={handleBackToStart} aria-label={t('Volver al inicio del bucle o de la canción')} title={t('Volver al inicio del bucle o de la canción')}>↺</button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-play"
+                  disabled={loading || synthBusy}
+                  onClick={togglePlay}
+                  aria-label={countingIn ? t('Cancelar cuenta atrás') : playing ? t('Pausar') : t('Reproducir')}
+                >
+                  {countingIn ? '…' : playing ? '❚❚' : '▶'}
+                </button>
+                <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>{t('Bucle')}</button>
+              </div>
+              <div className="seek-wrap">
+                <div className="time-row">
+                  <strong>{formatMs(time)}</strong> / {formatMs(duration)}
+                  {alphaMode === 'stems' && <span className="source-tag">{t('Stems · motor nativo')}</span>}
+                  {alphaMode === 'tab-native' && <span className="source-tag">{t('Tab · synth nativo')}</span>}
+                  {alphaMode === 'youtube' && <span className="source-tag">{t('YouTube · sync tab')}</span>}
+                  {countingIn && <span className="source-tag countin-tag">{t('Cuenta atrás…')}</span>}
+                </div>
+                <div className="seek-line-wrap">
+                <div
+                  className="progress-line seek-line"
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={t('Posición de reproducción')}
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration)}
+                  aria-valuenow={Math.round(time)}
+                  aria-valuetext={t('{time} de {total}', { time: formatMs(time), total: formatMs(duration) })}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (rect.width > 0 && duration > 0) {
+                      seekToMs(((e.clientX - rect.left) / rect.width) * duration);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      seekToMs(time + (e.key === 'ArrowRight' ? 1 : -1) * 5000);
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      seekToMs(0);
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      seekToMs(duration);
+                    } else if (e.key === 'PageUp') {
+                      e.preventDefault();
+                      seekToMs(time + 10000);
+                    } else if (e.key === 'PageDown') {
+                      e.preventDefault();
+                      seekToMs(time - 10000);
+                    }
+                  }}
+                >
+                  <span style={{ width: `${progress}%` }} />
+                  {loopA && duration > 0 && (
+                    <i className="loop-marker marker-a" style={{ left: `${Math.min(100, Math.max(0, (loopA.ms / duration) * 100))}%` }} />
+                  )}
+                  {loopB && duration > 0 && (
+                    <i className="loop-marker marker-b" style={{ left: `${Math.min(100, Math.max(0, (loopB.ms / duration) * 100))}%` }} />
+                  )}
+                </div>
+                  {loopA && duration > 0 && (
+                    <button
+                      type="button"
+                      className="loop-handle handle-a"
+                      style={{ left: `${Math.min(100, Math.max(0, (loopA.ms / duration) * 100))}%` }}
+                      aria-label={t('Ajustar punto A')}
+                      title={t('Arrastrar punto A')}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dragLoopRef.current = 'a';
+                        try {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        } catch {
+                          /* noop */
+                        }
+                      }}
+                      onPointerMove={(e) => {
+                        if (dragLoopRef.current !== 'a') return;
+                        const parent = e.currentTarget.parentElement;
+                        if (!parent) return;
+                        const rect = parent.getBoundingClientRect();
+                        if (rect.width > 0) updateLoopBoundary('a', ((e.clientX - rect.left) / rect.width) * duration);
+                      }}
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        dragLoopRef.current = null;
+                        try {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        } catch {
+                          /* noop */
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        dragLoopRef.current = null;
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
+                        updateLoopBoundary('a', loopA.ms + (e.key === 'ArrowRight' ? 1 : -1) * (60000 / bpm));
+                      }}
+                    >
+                      A
+                    </button>
+                  )}
+                  {loopB && duration > 0 && (
+                    <button
+                      type="button"
+                      className="loop-handle handle-b"
+                      style={{ left: `${Math.min(100, Math.max(0, (loopB.ms / duration) * 100))}%` }}
+                      aria-label={t('Ajustar punto B')}
+                      title={t('Arrastrar punto B')}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dragLoopRef.current = 'b';
+                        try {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        } catch {
+                          /* noop */
+                        }
+                      }}
+                      onPointerMove={(e) => {
+                        if (dragLoopRef.current !== 'b') return;
+                        const parent = e.currentTarget.parentElement;
+                        if (!parent) return;
+                        const rect = parent.getBoundingClientRect();
+                        if (rect.width > 0) updateLoopBoundary('b', ((e.clientX - rect.left) / rect.width) * duration);
+                      }}
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        dragLoopRef.current = null;
+                        try {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        } catch {
+                          /* noop */
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        dragLoopRef.current = null;
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
+                        updateLoopBoundary('b', loopB.ms + (e.key === 'ArrowRight' ? 1 : -1) * (60000 / bpm));
+                      }}
+                    >
+                      B
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="transport-row transport-row-2">
+              <div className="speed-wrap" role="group" aria-label={t('Velocidad')}>
+                <span>{t('Velocidad')}</span>
+                <button type="button" className="mini-btn" onClick={() => handleSpeed(Math.max(0.5, Math.round((speed - 0.05) * 100) / 100))} aria-label={t('Bajar velocidad')} disabled={speed <= 0.5}>−</button>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="1.25"
+                  step="0.05"
+                  value={speed}
+                  aria-label={t('Velocidad')}
+                  onChange={(e) => handleSpeed(Number(e.target.value))}
+                />
+                <button type="button" className="mini-btn" onClick={() => handleSpeed(Math.min(1.25, Math.round((speed + 0.05) * 100) / 100))} aria-label={t('Subir velocidad')} disabled={speed >= 1.25}>+</button>
+                <output>{`${speed.toFixed(2)}×`}</output>
+              </div>
+              <span className="hint">
+                {alphaMode === 'youtube'
+                  ? t('En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.')
+                  : nativeSpeedActive
+                    ? t('Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.')
+                    : t('Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.')}
+              </span>
+            </div>
+            <div className="practice-tools" role="group" aria-label={t('Herramientas de práctica')}>{toolsControls}</div>
           </div>
 
           <section className="card youtube-card" aria-labelledby="yt-title">
@@ -1577,9 +1967,12 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 <h2 id="yt-title">{t('Vídeo de YouTube')}</h2>
                 <p className="hint">{t('Opcional: sincroniza la tab con un vídeo de YouTube (iframe + cursor), sin descargar su audio.')}</p>
               </div>
-              {ytReady && (
-                <span className="chip chip-ok">{alphaMode === 'youtube' ? t('Fuente activa') : t('Vídeo listo')}</span>
-              )}
+              <div className="yt-head-actions">
+                {ytReady && (
+                  <span className="chip chip-ok">{alphaMode === 'youtube' ? t('Fuente activa') : t('Vídeo listo')}</span>
+                )}
+                <button type="button" className="floating-panel-close focus-only" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+              </div>
             </div>
             <div className="yt-controls">
               <input
@@ -1634,7 +2027,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         <aside className="card stems-panel" aria-label={t('Audio y stems de la canción')}>
           <div className="stems-head">
             <h2>{t('Canción y stems')}</h2>
-            {stemsReady && <span className="dot-on" aria-label={t('Stems listos')} />}
+            <div className="stems-head-actions">
+              {stemsReady && <span className="dot-on" aria-label={t('Stems listos')} />}
+              <button type="button" className="floating-panel-close focus-only" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+            </div>
           </div>
 
           <input
@@ -1860,6 +2256,147 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           )}
         </aside>
       </div>
+
+      {focusMode && (
+        <>
+          <div className="practice-hud hud-song" role="group" aria-label={t('Canción en práctica')}>
+            <div className="hud-cover" aria-hidden="true">♪</div>
+            <div className="hud-song-meta">
+              <strong>{song.title}</strong>
+              <small>{song.artist || t('Artista desconocido')}</small>
+            </div>
+            {tracks.length > 0 && (
+              <button
+                type="button"
+                className="hud-track-btn"
+                onClick={() => togglePanel('tracks')}
+                aria-expanded={activePanel === 'tracks'}
+                title={t('Cambiar pista')}
+              >
+                {tracks[trackIndex]?.name ?? t('Pista')} · {t(instrumentLabel(tracks[trackIndex]?.instrument ?? 'other'))} ▾
+              </button>
+            )}
+          </div>
+          <div className="practice-hud hud-view" role="group" aria-label={t('Ajustes de vista')}>
+            <button type="button" className="hud-icon-btn" onClick={() => applyZoom(zoom - 0.05)} aria-label={t('Reducir zoom')} title={t('Reducir zoom')}>−</button>
+            <span className="hud-zoom">{Math.round(zoom * 100)} %</span>
+            <button type="button" className="hud-icon-btn" onClick={() => applyZoom(zoom + 0.05)} aria-label={t('Aumentar zoom')} title={t('Aumentar zoom')}>+</button>
+            <button type="button" onClick={() => togglePanel('view')} aria-expanded={activePanel === 'view'}>{t('Vista')}</button>
+            <button type="button" className="hud-exit-btn" onClick={() => void toggleFocusMode(false)} title={t('Salir de pantalla completa (Esc)')}>⛶ {t('Salir')}</button>
+          </div>
+          <div className="floating-fab-rail" role="group" aria-label={t('Paneles flotantes')}>
+            <button type="button" className="floating-fab" onClick={() => setQuickOpen(true)} title={t('Pedalboard')}>
+              <span className="fab-ic" aria-hidden="true">🎛</span>{t('Pedalboard')}
+            </button>
+            <button type="button" className={`floating-fab ${activePanel === 'tools' ? 'active' : ''}`} aria-pressed={activePanel === 'tools'} onClick={() => togglePanel('tools')} title={t('Herramientas')}>
+              <span className="fab-ic" aria-hidden="true">🛠</span>{t('Herramientas')}
+            </button>
+            <button type="button" className={`floating-fab ${activePanel === 'mix' ? 'active' : ''}`} aria-pressed={activePanel === 'mix'} onClick={() => togglePanel('mix')} title={t('Mezcla')}>
+              <span className="fab-ic" aria-hidden="true">🎚</span>{t('Mezcla')}
+            </button>
+            <button type="button" className={`floating-fab ${activePanel === 'source' ? 'active' : ''}`} aria-pressed={activePanel === 'source'} onClick={() => togglePanel('source')} title={t('Fuente')}>
+              <span className="fab-ic" aria-hidden="true">♪</span>{t('Fuente')}
+            </button>
+            <button type="button" className={`floating-fab ${activePanel === 'shortcuts' ? 'active' : ''}`} aria-pressed={activePanel === 'shortcuts'} onClick={() => togglePanel('shortcuts')} title={t('Atajos')}>
+              <span className="fab-ic" aria-hidden="true">?</span>{t('Atajos')}
+            </button>
+          </div>
+        </>
+      )}
+
+      {activePanel === 'tools' && (
+        <section className="floating-panel panel-tools" role="dialog" aria-label={t('Herramientas de práctica')}>
+          <header className="floating-panel-head">
+            <h2>{t('Herramientas')}</h2>
+            <button type="button" className="floating-panel-close" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+          </header>
+          <div className="practice-tools floating-tools" role="group" aria-label={t('Herramientas de práctica')}>{toolsControls}</div>
+          <div className="floating-panel-foot">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => togglePanel('shortcuts')}>{t('Ver atajos')}</button>
+          </div>
+        </section>
+      )}
+
+      {activePanel === 'view' && (
+        <section className="floating-panel panel-view" role="dialog" aria-label={t('Ajustes de vista')}>
+          <header className="floating-panel-head">
+            <h2>{t('Vista')}</h2>
+            <button type="button" className="floating-panel-close" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+          </header>
+          <div className="floating-zoom-row">
+            <span>{t('Zoom')}</span>
+            <button type="button" className="mini-tool" onClick={() => applyZoom(zoom - 0.05)} aria-label={t('Reducir zoom')}>−</button>
+            <output>{Math.round(zoom * 100)} %</output>
+            <button type="button" className="mini-tool" onClick={() => applyZoom(zoom + 0.05)} aria-label={t('Aumentar zoom')}>+</button>
+            <button type="button" className="mini-tool" onClick={() => applyZoom(1.15)}>{t('Restablecer zoom')}</button>
+          </div>
+          <p className="hint">{t('El tab ocupa toda la pantalla; pulsa Esc o Salir para volver.')}</p>
+          <div className="floating-panel-foot">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => togglePanel('shortcuts')}>{t('Ver atajos')}</button>
+          </div>
+        </section>
+      )}
+
+      {activePanel === 'tracks' && (
+        <section className="floating-panel panel-tracks" role="dialog" aria-label={t('Pistas del tab')}>
+          <header className="floating-panel-head">
+            <h2>{t('Pistas')}</h2>
+            <button type="button" className="floating-panel-close" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+          </header>
+          <div className="floating-track-list" role="group" aria-label={t('Pistas del tab')}>
+            {tracks.map((tr, i) => (
+              <button
+                key={i}
+                type="button"
+                className="track-tab"
+                aria-pressed={i === trackIndex}
+                onClick={() => {
+                  selectTrack(i);
+                  closePanel();
+                }}
+              >
+                <strong>{tr.name}</strong>
+                <small>{t(instrumentLabel(tr.instrument))}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {activePanel === 'shortcuts' && (
+        <section className="floating-panel panel-shortcuts" role="dialog" aria-label={t('Atajos de teclado')}>
+          <header className="floating-panel-head">
+            <h2>{t('Atajos')}</h2>
+            <button type="button" className="floating-panel-close" onClick={closePanel} aria-label={t('Cerrar panel')}>✕</button>
+          </header>
+          <div className="shortcut-grid">
+            {[
+              [t('Espacio'), t('Reproducir / pausar')],
+              ['F', t('Entrar / salir de pantalla completa')],
+              ['Esc', t('Cerrar panel o salir de pantalla completa')],
+              ['L', t('Activar / desactivar bucle')],
+              ['[', t('Marcar punto A')],
+              [']', t('Marcar punto B')],
+              ['Backspace', t('Volver al inicio del bucle')],
+              ['← / →', t('Mover cursor ±1 beat')],
+              ['Shift + ←/→', t('Ajustar límite del bucle ±1 beat')],
+              ['S', t('Ciclar velocidad (0.5× → 1.25×)')],
+              ['+ / −', t('Velocidad ±0.05×')],
+              ['N', t('Activar / desactivar metrónomo')],
+              ['C', t('Activar / desactivar count-in')],
+              ['M', t('Silenciar / restaurar stem de guitarra')],
+              ['Alt + M', t('Solo del stem de guitarra')],
+              ['T', t('Abrir / cerrar selector de pistas')],
+              ['?', t('Abrir / cerrar atajos')],
+            ].map(([keys, label]) => (
+              <div key={keys} className="shortcut-row">
+                <kbd>{keys}</kbd>
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {quickOpen && (
         <QuickRigModal

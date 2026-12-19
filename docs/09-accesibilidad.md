@@ -8,6 +8,7 @@
 | --- | --- |
 | Biblioteca | 0 |
 | Práctica (fuente Tab con synth nativo, transporte y herramientas) | 0 |
+| Práctica · pantalla completa y paneles flotantes (herramientas, atajos) | 0 |
 | Modal de pedalboard rápido | 0 |
 | Guitarra · tema Garaje 91 | 0 |
 | Modal de presets | 0 |
