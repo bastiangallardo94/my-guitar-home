@@ -65,16 +65,32 @@ jobs:
 
       - run: npm ci
 
-      - name: Build installers
-        run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+      - name: Configure optional macOS signing
+        if: runner.os == 'macOS'
         env:
-          # Firmado/notarización opcional de macOS (si los secretos existen).
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Solo exporta las variables si hay certificado; si no, build alpha sin firmar.
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            {
+              echo "APPLE_CERTIFICATE<<__APPLE_CERT_EOF__"
+              printf '%s\n' "$APPLE_CERTIFICATE"
+              echo "__APPLE_CERT_EOF__"
+              echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build installers
+        run: npm run tauri build -- --bundles ${{ matrix.bundles }}
 
       - name: Upload installers
         uses: actions/upload-artifact@v4
