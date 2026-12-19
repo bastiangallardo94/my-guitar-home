@@ -60,11 +60,20 @@ export function formatPracticeTime(ms: number): string {
   return `${hours} h ${minutes % 60} min`;
 }
 
-export function statsSummary(stats: PracticeStats | null | undefined): string {
-  if (!stats || stats.totalMs <= 0) return 'Sin práctica registrada';
-  const parts = [`${formatPracticeTime(stats.totalMs)} practicados`];
-  if (stats.sessions > 0) parts.push(`${stats.sessions} ${stats.sessions === 1 ? 'sesión' : 'sesiones'}`);
-  if (stats.maxSpeed > 0) parts.push(`máx ${stats.maxSpeed.toFixed(2)}×`);
+export function statsSummary(
+  stats: PracticeStats | null | undefined,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  if (!stats || stats.totalMs <= 0) return t('Sin práctica registrada');
+  const parts = [t('{time} practicados', { time: formatPracticeTime(stats.totalMs) })];
+  if (stats.sessions > 0) {
+    parts.push(
+      stats.sessions === 1
+        ? t('{n} sesión', { n: stats.sessions })
+        : t('{n} sesiones', { n: stats.sessions }),
+    );
+  }
+  if (stats.maxSpeed > 0) parts.push(t('máx {speed}×', { speed: stats.maxSpeed.toFixed(2) }));
   return parts.join(' · ');
 }
 

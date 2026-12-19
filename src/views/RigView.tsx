@@ -31,6 +31,7 @@ import {
   themeForAnyPreset,
   type UserRigPreset,
 } from '../lib/rig';
+import { useI18n } from '../lib/i18n';
 import type { AudioDevices, EngineInfo, Levels, LoadedExtra, Song, TunerStatus } from '../types';
 
 const BAR_COUNT = 22;
@@ -45,11 +46,13 @@ const EMPTY_TUNER: TunerStatus = {
 };
 
 function Meter({ value, label }: { value: number; label: string }) {
+  const { t } = useI18n();
   const active = Math.round(Math.max(0, Math.min(1, value)) * BAR_COUNT);
+  const pct = Math.round(value * 100);
   return (
     <div className="meter-block">
       <span className="meter-label">{label}</span>
-      <div className="level-meter" role="img" aria-label={`${label}: ${Math.round(value * 100)} por ciento`}>
+      <div className="level-meter" role="img" aria-label={t('{label}: {pct} por ciento', { label, pct })}>
         {Array.from({ length: BAR_COUNT }).map((_, i) => (
           <i key={i} className={i < active ? 'on' : ''} />
         ))}
@@ -65,6 +68,7 @@ export default function RigView({
   onNotify: (message: string) => void;
   currentSong?: Song | null;
 }) {
+  const { t } = useI18n();
   const initialRig = useMemo(() => loadStoredRig(), []);
   const initialPrefs = useMemo(() => loadAudioPrefs(), []);
   const initialUserPresets = useMemo(() => loadUserPresets(), []);
@@ -200,7 +204,7 @@ export default function RigView({
     setNodes(next);
     setPresetName(preset);
     if (!next.some((n) => n.id === selectedId)) setSelectedId(next[0]?.id ?? null);
-    api.setFxChain(toFxSpecs(next)).catch((err) => setError(`No se pudo aplicar la cadena: ${String(err)}`));
+    api.setFxChain(toFxSpecs(next)).catch((err) => setError(t('No se pudo aplicar la cadena: {err}', { err: String(err) })));
   }
 
   function applyPreset(name: string) {
@@ -210,7 +214,7 @@ export default function RigView({
     setPresetName(name);
     const presetTheme = themeForAnyPreset(name, userPresets);
     if (presetTheme) setTheme(presetTheme);
-    api.setFxChain(toFxSpecs(next)).catch((err) => setError(`No se pudo aplicar el preset: ${String(err)}`));
+    api.setFxChain(toFxSpecs(next)).catch((err) => setError(t('No se pudo aplicar el preset: {err}', { err: String(err) })));
   }
 
   function saveCurrentAsPreset(name: string) {
@@ -219,7 +223,7 @@ export default function RigView({
     setUserPresets(next);
     storeUserPresets(next);
     setPresetName(name);
-    onNotify(`Preset «${name}» guardado.`);
+    onNotify(t('Preset «{name}» guardado.', { name }));
   }
 
   function renameUserPreset(oldName: string, newName: string) {
@@ -227,7 +231,7 @@ export default function RigView({
     setUserPresets(next);
     storeUserPresets(next);
     if (presetName === oldName) setPresetName(newName);
-    onNotify(`Preset renombrado a «${newName}».`);
+    onNotify(t('Preset renombrado a «{name}».', { name: newName }));
   }
 
   function duplicatePreset(sourceName: string, newName: string) {
@@ -239,7 +243,7 @@ export default function RigView({
     const next = [...userPresets, copy];
     setUserPresets(next);
     storeUserPresets(next);
-    onNotify(`Preset duplicado como «${newName}».`);
+    onNotify(t('Preset duplicado como «{name}».', { name: newName }));
   }
 
   function deleteUserPreset(name: string) {
@@ -247,7 +251,7 @@ export default function RigView({
     setUserPresets(next);
     storeUserPresets(next);
     if (presetName === name) setPresetName('Personalizado');
-    onNotify(`Preset «${name}» eliminado.`);
+    onNotify(t('Preset «{name}» eliminado.', { name }));
   }
 
   function toggleSongAssignment() {
@@ -255,11 +259,11 @@ export default function RigView({
     if (assignedName) {
       assignPresetToSong(currentSong.id, null);
       setAssignedName(null);
-      onNotify(`Rig desasignado de «${currentSong.title}».`);
+      onNotify(t('Rig desasignado de «{name}».', { name: currentSong.title }));
     } else if (presetName !== 'Personalizado') {
       assignPresetToSong(currentSong.id, presetName);
       setAssignedName(presetName);
-      onNotify(`Rig «${presetName}» asignado a «${currentSong.title}».`);
+      onNotify(t('Rig «{rig}» asignado a «{song}».', { rig: presetName, song: currentSong.title }));
     }
   }
 
@@ -303,12 +307,12 @@ export default function RigView({
 
   function toggleBypass(id: string, enabled: boolean) {
     setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, enabled } : n)));
-    api.setFxBypass(id, enabled).catch((err) => setError(`No se pudo cambiar el bypass: ${String(err)}`));
+    api.setFxBypass(id, enabled).catch((err) => setError(t('No se pudo cambiar el bypass: {err}', { err: String(err) })));
   }
 
   function changeParam(id: string, key: string, value: number) {
     setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, params: { ...n.params, [key]: value } } : n)));
-    api.setFxParam(id, key, value).catch((err) => setError(`No se pudo aplicar el parámetro: ${String(err)}`));
+    api.setFxParam(id, key, value).catch((err) => setError(t('No se pudo aplicar el parámetro: {err}', { err: String(err) })));
   }
 
   async function handleModelFile(files: FileList | null) {
@@ -324,9 +328,9 @@ export default function RigView({
           ? await api.loadFxNam(node.id, file.name, bytes)
           : await api.loadFxIr(node.id, file.name, bytes);
       setFxModels((prev) => ({ ...prev, [node.id]: info }));
-      onNotify(node.type === 'nam' ? `Modelo NAM cargado: ${info.name}` : `IR cargado: ${info.name}`);
+      onNotify(node.type === 'nam' ? t('Modelo NAM cargado: {name}', { name: info.name }) : t('IR cargado: {name}', { name: info.name }));
     } catch (err) {
-      setError(`No se pudo cargar el archivo: ${String(err)}`);
+      setError(t('No se pudo cargar el archivo: {err}', { err: String(err) }));
     } finally {
       setModelBusy(false);
       if (modelInputRef.current) modelInputRef.current.value = '';
@@ -341,9 +345,9 @@ export default function RigView({
         delete copy[nodeId];
         return copy;
       });
-      onNotify('Modelo quitado.');
+      onNotify(t('Modelo quitado.'));
     } catch (err) {
-      setError(`No se pudo quitar el modelo: ${String(err)}`);
+      setError(t('No se pudo quitar el modelo: {err}', { err: String(err) }));
     }
   }
 
@@ -377,7 +381,7 @@ export default function RigView({
     try {
       await api.stopAudio();
     } catch (err) {
-      onNotify(`No se pudo detener el motor: ${String(err)}`);
+      onNotify(t('No se pudo detener el motor: {err}', { err: String(err) }));
     }
     setRunning(false);
     setLevels({ input: 0, output: 0 });
@@ -393,67 +397,71 @@ export default function RigView({
     <div className="view-inner">
       <header className="view-head">
         <div>
-          <span className="eyebrow">Estudio</span>
-          <h1>Tu guitarra</h1>
-          <p className="subtitle">Motor de audio nativo (CPAL) con tu pedalboard en tiempo real: la señal de tu guitarra entra, pasa por la cadena de efectos DSP (incluidos modelos NAM e IR reales) y sale por tu dispositivo de salida.</p>
+          <span className="eyebrow">{t('Estudio')}</span>
+          <h1>{t('Tu guitarra')}</h1>
+          <p className="subtitle">{t('Motor de audio nativo (CPAL) con tu pedalboard en tiempo real: la señal de tu guitarra entra, pasa por la cadena de efectos DSP (incluidos modelos NAM e IR reales) y sale por tu dispositivo de salida.')}</p>
         </div>
       </header>
 
-      {error && <div className="banner-error" role="alert">{error}</div>}
+      {error && <div className="banner-error" role="alert">{t(error)}</div>}
 
       <section className="card rig-card engine-card" aria-labelledby="engine-title">
         <div className="engine-head">
-          <h2 id="engine-title">Motor de audio y entrada</h2>
-          <span className={`status-pill ${running ? 'on' : ''}`}>{running ? '● Motor activo' : '○ Motor detenido'}</span>
+          <h2 id="engine-title">{t('Motor de audio y entrada')}</h2>
+          <span className={`status-pill ${running ? 'on' : ''}`}>{running ? t('● Motor activo') : t('○ Motor detenido')}</span>
         </div>
         <div className="engine-grid">
           <div className="engine-col">
             <label className="field">
-              <span>Entrada de guitarra</span>
+              <span>{t('Entrada de guitarra')}</span>
               <select className="select" value={input} disabled={running} onChange={(e) => setInput(e.target.value)}>
-                {(!devices || devices.inputs.length === 0) && <option value="">Sin entradas detectadas</option>}
-                {devices?.inputs.map((name) => <option key={name} value={name}>{name}{name === devices.defaultInput ? ' (predeterminado)' : ''}</option>)}
+                {(!devices || devices.inputs.length === 0) && <option value="">{t('Sin entradas detectadas')}</option>}
+                {devices?.inputs.map((name) => <option key={name} value={name}>{name}{name === devices.defaultInput ? ` (${t('predeterminado')})` : ''}</option>)}
               </select>
             </label>
             <label className="field">
-              <span>Salida de audio</span>
+              <span>{t('Salida de audio')}</span>
               <select className="select" value={output} disabled={running} onChange={(e) => setOutput(e.target.value)}>
-                {(!devices || devices.outputs.length === 0) && <option value="">Sin salidas detectadas</option>}
-                {devices?.outputs.map((name) => <option key={name} value={name}>{name}{name === devices.defaultOutput ? ' (predeterminado)' : ''}</option>)}
+                {(!devices || devices.outputs.length === 0) && <option value="">{t('Sin salidas detectadas')}</option>}
+                {devices?.outputs.map((name) => <option key={name} value={name}>{name}{name === devices.defaultOutput ? ` (${t('predeterminado')})` : ''}</option>)}
               </select>
             </label>
             <div className="rig-actions">
               {running ? (
-                <button type="button" className="btn btn-secondary" onClick={() => void stopEngine()}>Detener motor</button>
+                <button type="button" className="btn btn-secondary" onClick={() => void stopEngine()}>{t('Detener motor')}</button>
               ) : (
                 <button type="button" className="btn btn-primary" disabled={busy || !input || !output} onClick={() => void startEngine()}>
-                  {busy ? 'Abriendo audio…' : 'Iniciar audio'}
+                  {busy ? t('Abriendo audio…') : t('Iniciar audio')}
                 </button>
               )}
               <span className="hint">
                 {running && info
-                  ? `${info.sampleRate ? `${info.sampleRate / 1000} kHz` : ''} · entrada ${info.inputChannels ?? '?'} can · salida ${info.outputChannels ?? '?'} can`
-                  : 'Entrada y salida deben compartir frecuencia de muestreo (48 kHz recomendado).'}
+                  ? t('{rate} · entrada {in} can · salida {out} can', {
+                      rate: info.sampleRate ? `${info.sampleRate / 1000} kHz` : '',
+                      in: info.inputChannels ?? '?',
+                      out: info.outputChannels ?? '?',
+                    })
+                  : t('Entrada y salida deben compartir frecuencia de muestreo (48 kHz recomendado).')}
               </span>
             </div>
           </div>
           <div className="engine-col">
             <div className="gain-row">
               <label className="slider-field">
-                <span className="slider-top"><span>Ganancia de entrada</span><output>{inputGain} %</output></span>
+                <span className="slider-top"><span>{t('Ganancia de entrada')}</span><output>{inputGain} %</output></span>
                 <input type="range" min="0" max="200" step="5" value={inputGain} onChange={(e) => changeInputGain(Number(e.target.value))} />
               </label>
               <label className="slider-field">
-                <span className="slider-top"><span>Volumen de salida</span><output>{masterGain} %</output></span>
+                <span className="slider-top"><span>{t('Volumen de salida')}</span><output>{masterGain} %</output></span>
                 <input type="range" min="0" max="100" step="5" value={masterGain} onChange={(e) => changeMasterGain(Number(e.target.value))} />
               </label>
             </div>
             <div className="meters-row">
-              <Meter value={levels.input} label="Entrada" />
-              <Meter value={levels.output} label="Salida" />
+              <Meter value={levels.input} label={t('Entrada')} />
+              <Meter value={levels.output} label={t('Salida')} />
             </div>
-            <div className="tuner" aria-label="Afinador">
-              <div className="tuner-note" title="Nota detectada">{tunerLabel}</div>
+            <div className="tuner" aria-label={t('Afinador')}>
+              <div className="tuner-note" title={t('Nota detectada')}>{tunerLabel}</div>
               <div className="tuner-body">
                 <div className="tuner-scale" aria-hidden="true">
                   <span className="tuner-center" />
@@ -461,14 +469,17 @@ export default function RigView({
                 </div>
                 <span className="hint">
                   {tuner.active
-                    ? `${tuner.cents >= 0 ? '+' : ''}${tuner.cents.toFixed(0)} cents · ${tuner.frequency.toFixed(1)} Hz · A4 = 440 Hz`
+                    ? t('{cents} cents · {freq} Hz · A4 = 440 Hz', {
+                        cents: `${tuner.cents >= 0 ? '+' : ''}${tuner.cents.toFixed(0)}`,
+                        freq: tuner.frequency.toFixed(1),
+                      })
                     : running
-                      ? 'Afinador: toca una cuerda…'
-                      : 'Afinador: inicia el motor para afinar'}
+                      ? t('Afinador: toca una cuerda…')
+                      : t('Afinador: inicia el motor para afinar')}
                 </span>
               </div>
             </div>
-            <p className="hint">Usa auriculares para evitar acoples. Si no escuchas nada, revisa que la interfaz y la salida usen la misma frecuencia y que el monitoreo directo de la Scarlett no esté duplicando la señal.</p>
+            <p className="hint">{t('Usa auriculares para evitar acoples. Si no escuchas nada, revisa que la interfaz y la salida usen la misma frecuencia y que el monitoreo directo de la Scarlett no esté duplicando la señal.')}</p>
           </div>
         </div>
       </section>
@@ -477,62 +488,62 @@ export default function RigView({
         <section className="card rig-card board-card" aria-labelledby="fx-title">
           <div className="board-head">
             <div>
-              <h2 id="fx-title">Cadena de efectos</h2>
-              <p className="hint">Señal en serie: entrada → pedales → salida. Los cambios se aplican en tiempo real al motor.</p>
+              <h2 id="fx-title">{t('Cadena de efectos')}</h2>
+              <p className="hint">{t('Señal en serie: entrada → pedales → salida. Los cambios se aplican en tiempo real al motor.')}</p>
             </div>
             <div className="board-tools">
-              <label className="tool-label" htmlFor="rig-theme">Tema</label>
+              <label className="tool-label" htmlFor="rig-theme">{t('Tema')}</label>
               <select
                 id="rig-theme"
                 className="select select-sm"
                 value={theme}
                 onChange={(e) => setTheme(e.target.value as PedalThemeId)}
-                title={PEDAL_THEMES.find((t) => t.id === theme)?.desc}
+                title={t(PEDAL_THEMES.find((th) => th.id === theme)?.desc ?? '')}
               >
-                {PEDAL_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {PEDAL_THEMES.map((th) => <option key={th.id} value={th.id}>{th.name}</option>)}
               </select>
-              <label className="tool-label" htmlFor="rig-preset">Preset</label>
+              <label className="tool-label" htmlFor="rig-preset">{t('Preset')}</label>
               <select id="rig-preset" className="select select-sm" value={presetOptions.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
-                {!presetOptions.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
-                <optgroup label="Fábrica">
-                  {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                {!presetOptions.some((p) => p.name === presetName) && <option value="">{t('Personalizado')}</option>}
+                <optgroup label={t('Fábrica')}>
+                  {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{t(p.name)}</option>)}
                 </optgroup>
                 {presetOptions.some((p) => !p.factory) && (
-                  <optgroup label="Mis presets">
-                    {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                  <optgroup label={t('Mis presets')}>
+                    {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{t(p.name)}</option>)}
                   </optgroup>
                 )}
               </select>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPresetsOpen(true)}>Presets…</button>
-              <label className="tool-label" htmlFor="rig-add">Añadir</label>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPresetsOpen(true)}>{t('Presets…')}</button>
+              <label className="tool-label" htmlFor="rig-add">{t('Añadir')}</label>
               <select id="rig-add" className="select select-sm" value={addType} onChange={(e) => setAddType(e.target.value as EffectType)}>
-                {allowedTypes.map((t) => <option key={t} value={t}>{EFFECT_DEFS[t].name}</option>)}
+                {allowedTypes.map((ty) => <option key={ty} value={ty}>{t(EFFECT_DEFS[ty].name)}</option>)}
               </select>
-              <button type="button" className="btn btn-primary btn-sm" onClick={addEffect}>+ Añadir</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={addEffect}>{t('+ Añadir')}</button>
             </div>
           </div>
 
           {currentSong && (
-            <div className="assign-bar" aria-label="Asignación de rig a la canción">
+            <div className="assign-bar" aria-label={t('Asignación de rig a la canción')}>
               <span className="hint">
-                Canción actual: <strong>{currentSong.title}</strong>
+                {t('Canción actual:')} <strong>{currentSong.title}</strong>
               </span>
               {assignedName ? (
                 <>
-                  <span className="chip chip-ok">Rig asignado: {assignedName}</span>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={toggleSongAssignment}>Quitar asignación</button>
+                  <span className="chip chip-ok">{t('Rig asignado: {name}', { name: t(assignedName ?? '') })}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={toggleSongAssignment}>{t('Quitar asignación')}</button>
                 </>
               ) : (
                 <>
-                  <span className="chip">Sin rig asignado</span>
+                  <span className="chip">{t('Sin rig asignado')}</span>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     disabled={presetName === 'Personalizado'}
-                    title={presetName === 'Personalizado' ? 'Guarda el rig como preset para poder asignarlo' : `Asignar «${presetName}» a esta canción`}
+                    title={presetName === 'Personalizado' ? t('Guarda el rig como preset para poder asignarlo') : t('Asignar «{name}» a esta canción', { name: presetName })}
                     onClick={toggleSongAssignment}
                   >
-                    Asignar preset actual
+                    {t('Asignar preset actual')}
                   </button>
                 </>
               )}
@@ -540,11 +551,11 @@ export default function RigView({
           )}
 
           <div className="chain-scroll">
-            <div className="chain-end" aria-hidden="true"><strong>IN</strong><small>Entrada</small></div>
+            <div className="chain-end" aria-hidden="true"><strong>IN</strong><small>{t('Entrada')}</small></div>
             {nodes.length === 0 ? (
-              <div className="chain-empty">Cadena vacía. Añade un efecto desde la barra superior.</div>
+              <div className="chain-empty">{t('Cadena vacía. Añade un efecto desde la barra superior.')}</div>
             ) : (
-              <ol className="chain" aria-label="Cadena de efectos en orden de señal">
+              <ol className="chain" aria-label={t('Cadena de efectos en orden de señal')}>
                 {nodes.map((node, i) => {
                   const def = EFFECT_DEFS[node.type];
                   const isSel = selected?.id === node.id;
@@ -576,23 +587,23 @@ export default function RigView({
                       }}
                     >
                       <div className="pedal-head">
-                        <span className="pedal-cat">{def.category}</span>
-                        <label className="switch" title={node.enabled ? 'Activo' : 'En bypass'}>
-                          <input type="checkbox" role="switch" checked={node.enabled} aria-label={`Activar ${def.name}`} onChange={(e) => toggleBypass(node.id, e.target.checked)} />
+                        <span className="pedal-cat">{t(def.category)}</span>
+                        <label className="switch" title={node.enabled ? t('Activo') : t('En bypass')}>
+                          <input type="checkbox" role="switch" checked={node.enabled} aria-label={t('Activar {name}', { name: t(def.name) })} onChange={(e) => toggleBypass(node.id, e.target.checked)} />
                           <span className="switch-track" aria-hidden="true" />
                         </label>
                       </div>
-                      <button type="button" className="pedal-name" aria-pressed={isSel} onClick={() => setSelectedId(node.id)}>{def.name}</button>
+                      <button type="button" className="pedal-name" aria-pressed={isSel} onClick={() => setSelectedId(node.id)}>{t(def.name)}</button>
                       <img className="pedal-art" src={pedalArtSrc(node.type, theme)} alt="" width="104" height="62" loading="lazy" />
                       <p className="pedal-summary">
-                        {def.params.slice(0, 2).map((p) => `${p.label} ${formatParam(node.params[p.key] ?? p.default, p)}`).join(' · ')}
+                        {def.params.slice(0, 2).map((p) => `${t(p.label)} ${formatParam(node.params[p.key] ?? p.default, p)}`).join(' · ')}
                       </p>
-                      <span className="pedal-status">{node.enabled ? (fxModels[node.id] ? 'Modelo cargado' : '') : 'En bypass'}</span>
+                      <span className="pedal-status">{node.enabled ? (fxModels[node.id] ? t('Modelo cargado') : '') : t('En bypass')}</span>
                       <div className="pedal-move">
                         <span
                           className="pedal-grip"
                           draggable
-                          title="Arrastrar para reordenar"
+                          title={t('Arrastrar para reordenar')}
                           aria-hidden="true"
                           onDragStart={(e) => {
                             e.dataTransfer.setData('text/plain', node.id);
@@ -606,21 +617,21 @@ export default function RigView({
                         >
                           ⠿
                         </span>
-                        <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} aria-label={`Mover ${def.name} a la izquierda`} onClick={() => moveEffect(node.id, -1)}>←</button>
+                        <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} aria-label={t('Mover {name} a la izquierda', { name: t(def.name) })} onClick={() => moveEffect(node.id, -1)}>←</button>
                         <span className="move-pos">{i + 1}/{nodes.length}</span>
-                        <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === nodes.length - 1} aria-label={`Mover ${def.name} a la derecha`} onClick={() => moveEffect(node.id, 1)}>→</button>
+                        <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === nodes.length - 1} aria-label={t('Mover {name} a la derecha', { name: t(def.name) })} onClick={() => moveEffect(node.id, 1)}>→</button>
                       </div>
                     </li>
                   );
                 })}
               </ol>
             )}
-            <div className="chain-end" aria-hidden="true"><strong>OUT</strong><small>Salida</small></div>
+            <div className="chain-end" aria-hidden="true"><strong>OUT</strong><small>{t('Salida')}</small></div>
           </div>
-          <p className="hint">Haz clic en el nombre de un pedal para ajustar sus parámetros. Usa ← → para reordenar; el motor recibe los cambios al instante. Cambiar de tema solo cambia la piel y el catálogo de efectos firma, nunca tu cadena.</p>
+          <p className="hint">{t('Haz clic en el nombre de un pedal para ajustar sus parámetros. Usa ← → para reordenar; el motor recibe los cambios al instante. Cambiar de tema solo cambia la piel y el catálogo de efectos firma, nunca tu cadena.')}</p>
         </section>
 
-        <aside className="card rig-card inspector" aria-label="Inspector del pedal seleccionado">
+        <aside className="card rig-card inspector" aria-label={t('Inspector del pedal seleccionado')}>
           {selected ? (
             (() => {
               const def = EFFECT_DEFS[selected.type];
@@ -628,16 +639,16 @@ export default function RigView({
               return (
                 <>
                   <div className="inspector-top">
-                    <span className="chip chip-accent">{def.category}</span>
-                    <label className="switch" title={selected.enabled ? 'Activo' : 'En bypass'}>
-                      <input type="checkbox" role="switch" checked={selected.enabled} aria-label={`Activar ${def.name}`} onChange={(e) => toggleBypass(selected.id, e.target.checked)} />
+                    <span className="chip chip-accent">{t(def.category)}</span>
+                    <label className="switch" title={selected.enabled ? t('Activo') : t('En bypass')}>
+                      <input type="checkbox" role="switch" checked={selected.enabled} aria-label={t('Activar {name}', { name: t(def.name) })} onChange={(e) => toggleBypass(selected.id, e.target.checked)} />
                       <span className="switch-track" aria-hidden="true" />
                     </label>
                   </div>
                   <img className="inspector-art" src={pedalArtSrc(selected.type, theme)} alt="" width="160" height="122" loading="lazy" />
                   <div>
-                    <h2>{def.name}</h2>
-                    <p className="hint">{def.desc}</p>
+                    <h2>{t(def.name)}</h2>
+                    <p className="hint">{t(def.desc)}</p>
                   </div>
                   {isModelEffect && (
                     <div className="model-loader">
@@ -657,10 +668,10 @@ export default function RigView({
                           </div>
                           <div className="rig-actions">
                             <button type="button" className="btn btn-secondary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
-                              {modelBusy ? 'Cargando…' : 'Cambiar archivo'}
+                              {modelBusy ? t('Cargando…') : t('Cambiar archivo')}
                             </button>
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => void removeModel(selected.id)}>
-                              Quitar modelo
+                              {t('Quitar modelo')}
                             </button>
                           </div>
                         </>
@@ -668,11 +679,11 @@ export default function RigView({
                         <>
                           <p className="hint">
                             {selected.type === 'nam'
-                              ? 'Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).'
-                              : 'Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).'}
+                              ? t('Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).')
+                              : t('Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).')}
                           </p>
                           <button type="button" className="btn btn-primary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
-                            {modelBusy ? 'Cargando…' : selected.type === 'nam' ? 'Cargar modelo .nam' : 'Cargar IR .wav'}
+                            {modelBusy ? t('Cargando…') : selected.type === 'nam' ? t('Cargar modelo .nam') : t('Cargar IR .wav')}
                           </button>
                         </>
                       )}
@@ -683,7 +694,7 @@ export default function RigView({
                       const value = selected.params[param.key] ?? param.default;
                       return (
                         <label key={param.key} className="slider-field">
-                          <span className="slider-top"><span>{param.label}</span><output>{formatParam(value, param)}</output></span>
+                          <span className="slider-top"><span>{t(param.label)}</span><output>{formatParam(value, param)}</output></span>
                           <input
                             type="range"
                             min={param.min}
@@ -697,16 +708,16 @@ export default function RigView({
                     })}
                   </div>
                   <div className="inspector-foot">
-                    <span className="hint">{selected.enabled ? 'Cambios en tiempo real' : 'En bypass: no procesa señal'}</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeEffect(selected.id)}>Quitar efecto</button>
+                    <span className="hint">{selected.enabled ? t('Cambios en tiempo real') : t('En bypass: no procesa señal')}</span>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeEffect(selected.id)}>{t('Quitar efecto')}</button>
                   </div>
                 </>
               );
             })()
           ) : (
             <div className="empty-state">
-              <h2>Ajusta tu sonido</h2>
-              <p>Añade un efecto a la cadena y selecciónalo para editar sus parámetros.</p>
+              <h2>{t('Ajusta tu sonido')}</h2>
+              <p>{t('Añade un efecto a la cadena y selecciónalo para editar sus parámetros.')}</p>
             </div>
           )}
         </aside>

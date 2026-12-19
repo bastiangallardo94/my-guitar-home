@@ -30,4 +30,4 @@
 
 - La auditoría automatizada no sustituye una pasada manual con **lector de pantalla real** (Orca en Linux, NVDA en Windows, VoiceOver en macOS); queda pendiente en hardware/CI con escritorio.
 - Los mensajes de error devueltos por el backend Rust están en español y no se traducen todavía.
-- La interfaz está solo en español (i18n es/en pendiente).
+- La interfaz está disponible en español e inglés (selector en Ajustes); algunos mensajes de error del backend Rust siguen en español.

@@ -1,0 +1,536 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+export type Lang = 'es' | 'en';
+
+const STORAGE_KEY = 'mgh.lang.v1';
+
+/** Traducciones al inglés indexadas por el texto canónico en español. */
+export const EN: Record<string, string> = {
+  // App / navegación
+  'Buscar': 'Search',
+  'Biblioteca': 'Library',
+  'Práctica': 'Practice',
+  'Guitarra': 'Guitar',
+  'Saltar al contenido': 'Skip to content',
+  '— ir a Biblioteca': '— go to Library',
+  '— Ir a Práctica': '— Go to Practice',
+  'Principal': 'Main',
+  'Ajustes': 'Settings',
+  'Cerrar notificación': 'Close notification',
+  'Artista desconocido': 'Unknown artist',
+  'Esta app necesita ejecutarse dentro de Tauri (npm run tauri dev). El navegador no tiene acceso a la biblioteca ni al audio.':
+    'This app must run inside Tauri (npm run tauri dev). A browser cannot access the library or audio.',
+  'Elige una canción para practicar': 'Choose a song to practice',
+  'Tu biblioteca está vacía. Importa una tab para empezar.': 'Your library is empty. Import a tab to get started.',
+  'Ir a Biblioteca': 'Go to Library',
+  // Instrumentos
+  'Bajo': 'Bass',
+  'Batería': 'Drums',
+  'Voces': 'Vocals',
+  'Piano': 'Piano',
+  'Otro': 'Other',
+  'Otros': 'Other',
+  'Instrumental': 'Instrumental',
+  // Biblioteca
+  'Tu música': 'Your music',
+  'Tus tabs locales. Importa archivos Guitar Pro, MusicXML, Capella o alphaTex y practícalos con alphaTab.':
+    'Your local tabs. Import Guitar Pro, MusicXML, Capella or alphaTex files and practice them with alphaTab.',
+  'Importando…': 'Importing…',
+  '+ Importar tab': '+ Import tab',
+  'Formatos:': 'Formats:',
+  '.gp3–.gp8, .gpx, .gp, .musicxml, .mxl, .capx, .alphatex. Los archivos se copian a la carpeta local de la app; nada se sube a internet.':
+    '.gp3–.gp8, .gpx, .gp, .musicxml, .mxl, .capx, .alphatex. Files are copied to the app local folder; nothing is uploaded to the internet.',
+  'Cargando biblioteca…': 'Loading library…',
+  'Aún no hay canciones': 'No songs yet',
+  'Importa una tab desde tu computador para empezar a practicar. También puedes buscarlas en el catálogo y enlazar a Songsterr.':
+    'Import a tab from your computer to start practicing. You can also search the catalog and link to Songsterr.',
+  'Importar mi primera tab': 'Import my first tab',
+  'Practicar': 'Practice',
+  'Eliminar': 'Delete',
+  'Practicado {time}': 'Practiced {time}',
+  ' · {count} sesiones': ' · {count} sessions',
+  ' · máx {speed}×': ' · max {speed}×',
+  'No se pudo leer «{name}» como tab: {err}': 'Could not read “{name}” as a tab: {err}',
+  'Error al importar «{name}»: {err}': 'Error importing “{name}”: {err}',
+  'Tab importada a tu biblioteca.': 'Tab imported to your library.',
+  '{count} tabs importadas a tu biblioteca.': '{count} tabs imported to your library.',
+  '¿Eliminar «{title}» de tu biblioteca? Se borrarán el tab, el audio vinculado y los stems generados en este equipo.':
+    'Delete “{title}” from your library? The tab, linked audio and generated stems on this device will be removed.',
+  '«{title}» eliminada.': '“{title}” deleted.',
+  'No se pudo eliminar: {err}': 'Could not delete: {err}',
+
+  'Stems listos': 'Stems ready',
+  'Con audio': 'With audio',
+  'Solo tab': 'Tab only',
+  'Rig: {name}': 'Rig: {name}',
+  'Eliminar {name}': 'Delete {name}',
+  // Buscar
+  'Explorar': 'Explore',
+  'Buscar tabs': 'Search tabs',
+  'Encuentra canciones en tu biblioteca y en el catálogo público de Songsterr. El catálogo sirve para descubrir y abrir la ficha en Songsterr; para practicar dentro de la app, importa el archivo o usa tu biblioteca.':
+    'Find songs in your library and in the public Songsterr catalog. The catalog is meant to discover songs and open their Songsterr page; to practice inside the app, import the file or use your library.',
+  'Busca por canción o artista…': 'Search by song or artist…',
+  'Buscar canciones o artistas': 'Search songs or artists',
+  'Buscando…': 'Searching…',
+  'Todos': 'All',
+  'Todas': 'All',
+  'Fácil (1–2)': 'Easy (1–2)',
+  'Intermedia (3–5)': 'Intermediate (3–5)',
+  'Difícil (6–8)': 'Hard (6–8)',
+  'Instrumento': 'Instrument',
+  'Dificultad': 'Difficulty',
+  'Tu biblioteca': 'Your library',
+  'Sin coincidencias locales para «{query}».': 'No local matches for “{query}”.',
+  'Catálogo Songsterr': 'Songsterr catalog',
+  'Consultando el catálogo…': 'Querying catalog…',
+  'Sin resultados en el catálogo.': 'No results in the catalog.',
+  'Afinación {tuning}': 'Tuning {tuning}',
+  'Dificultad {difficulty}': 'Difficulty {difficulty}',
+  'Ver en Songsterr ↗': 'View on Songsterr ↗',
+  'No se pudo abrir el navegador: {err}': 'Could not open the browser: {err}',
+
+  // Ajustes
+  'Configuración': 'Settings',
+  'Dispositivos, separación de stems, información de esta implementación y accesos útiles.':
+    'Devices, stem separation, information about this build and useful links.',
+  'Dispositivos detectados': 'Detected devices',
+  'Entradas': 'Inputs',
+  'Salidas': 'Outputs',
+  'Ninguna': 'None',
+  'Cargando dispositivos…': 'Loading devices…',
+  'Separación de stems': 'Stem separation',
+  'Worker Python encontrado': 'Python worker found',
+  'Worker Python no encontrado': 'Python worker not found',
+  'Entorno Python listo': 'Python environment ready',
+  'Entorno Python pendiente': 'Python environment missing',
+  'Carpeta de modelos': 'Models folder',
+  'Modelos': 'Models',
+  'Descargado': 'Downloaded',
+  'Se descarga al usar': 'Downloaded on first use',
+  'Los pesos no se incluyen en la app ni en el repositorio: se descargan bajo demanda en tu equipo. Para preparar o reparar el worker:':
+    'Weights are not bundled with the app or repository: they are downloaded on demand on your device. To set up or repair the worker:',
+  'Consultando estado del worker…': 'Checking worker status…',
+  'Idioma': 'Language',
+  'Idioma de la interfaz': 'Interface language',
+  'El idioma se guarda en este equipo. Algunos mensajes de error del motor llegan en español.':
+    'The language is saved on this device. Some engine error messages arrive in Spanish.',
+  'Acerca de': 'About',
+  'Fase 1 (MVP en construcción)': 'Phase 1 (MVP in progress)',
+  'Licencia {license}. Hecho con Tauri 2, React, alphaTab (MPL-2.0), CPAL, SQLite, Signalsmith Stretch (MIT), RustySynth (MIT) y nam-rs (MIT). Letra y render de tabs: alphaTab; synth nativo de la tab: MIDI de alphaTab + SoundFont Sonivox con RustySynth; separación de stems: Demucs v4 vía audio-separator (worker local).':
+    'License {license}. Built with Tauri 2, React, alphaTab (MPL-2.0), CPAL, SQLite, Signalsmith Stretch (MIT), RustySynth (MIT) and nam-rs (MIT). Tab lettering and rendering: alphaTab; native tab synth: alphaTab MIDI + Sonivox SoundFont via RustySynth; stem separation: Demucs v4 via audio-separator (local worker).',
+  'Ver prototipo de diseño ↗': 'View design prototype ↗',
+  'Repositorio ↗': 'Repository ↗',
+  // Worker / modelos de stems (textos de backend)
+  'Equilibrado · htdemucs_6s (6 pistas)': 'Balanced · htdemucs_6s (6 tracks)',
+  'Rápido · htdemucs (4 pistas)': 'Fast · htdemucs (4 tracks)',
+  'Demucs v4 · código MIT · pesos solo uso científico según su autor':
+    'Demucs v4 · MIT code · weights for scientific use only according to its author',
+  'No se encontró worker/mgh_worker.py. En desarrollo debe existir junto al repo; en un paquete, en sus recursos.':
+    'worker/mgh_worker.py was not found. In development it must exist next to the repo; in a package, in its resources.',
+  'Falta el entorno Python del worker. Ejecuta: cd worker && ./setup.sh (requiere uv y ffmpeg).':
+    'The worker Python environment is missing. Run: cd worker && ./setup.sh (requires uv and ffmpeg).',
+  'Worker listo. Los modelos se descargan la primera vez que separes pistas (necesita internet).':
+    'Worker ready. Models are downloaded the first time you separate tracks (requires internet).',
+
+  // Modales rapid rig / presets
+  'Rig rápido': 'Quick rig',
+  'Pedalboard': 'Pedalboard',
+  'Cerrar pedalboard rápido': 'Close quick pedalboard',
+  'Cerrar': 'Close',
+  'Preset': 'Preset',
+  'Personalizado': 'Custom',
+  'Fábrica': 'Factory',
+  'Crunch (Mi rig)': 'Crunch (My rig)',
+  'Mis presets': 'My presets',
+  'Tema': 'Theme',
+  'La cadena está vacía.': 'The chain is empty.',
+  'Pedales del rig': 'Rig pedals',
+  'Activo': 'On',
+  'En bypass': 'Bypassed',
+  'Activar {name}': 'Enable {name}',
+  'Los modelos .nam / IR se cargan desde la vista Guitarra.': '.nam / IR models are loaded from the Guitar view.',
+  'Selecciona un pedal para ajustar sus parámetros.': 'Select a pedal to adjust its parameters.',
+  'Los cambios se guardan y se aplican al motor al instante; la vista Guitarra los conserva.': 'Changes are saved and applied to the engine instantly; the Guitar view keeps them.',
+  'Abrir pedalboard completo →': 'Open full pedalboard →',
+  'Rig': 'Rig',
+  'Presets': 'Presets',
+  'Sin tema': 'No theme',
+  '¿Eliminar el preset «{name}»?': 'Delete preset “{name}”?',
+  'Guardar rig actual como': 'Save current rig as',
+  'Mi preset': 'My preset',
+  'Nombre del nuevo preset': 'New preset name',
+  'Guardar': 'Save',
+  '{nodes} pedales · tema {theme} · {factory} de fábrica + {own} tuyos':
+    '{nodes} pedals · theme {theme} · {factory} factory + {own} yours',
+  'Nuevo nombre para «{name}»': 'New name for “{name}”',
+  'Nombre de la copia de «{name}»': 'Name for the copy of “{name}”',
+  'Nuevo nombre del preset': 'New preset name',
+  'Nombre de la copia': 'Copy name',
+  'Renombrar': 'Rename',
+  'Duplicar': 'Duplicate',
+  'Cancelar': 'Cancel',
+  'Presets disponibles': 'Available presets',
+  '{kind} · {count} pedales · tema {theme}': '{kind} · {count} pedals · theme {theme}',
+  'Usuario': 'User',
+  'Cargar': 'Load',
+  'No se pudo aplicar el preset: {err}': 'Could not apply preset: {err}',
+  'No se pudo cambiar el bypass: {err}': 'Could not change bypass: {err}',
+  'No se pudo aplicar el parámetro: {err}': 'Could not apply parameter: {err}',
+  'Pedal no encontrado': 'Pedal not found',
+  // Validación de presets
+  'Escribe un nombre para el preset.': 'Enter a name for the preset.',
+  'El nombre es demasiado largo (máximo 48).': 'The name is too long (maximum 48).',
+  'Ese nombre es de un preset de fábrica; elige otro.': 'That name belongs to a factory preset; choose another.',
+  'Ya existe un preset con ese nombre.': 'A preset with that name already exists.',
+
+  // Guitarra / rig
+  '{label}: {pct} por ciento': '{label}: {pct} percent',
+  'Estudio': 'Studio',
+  'Tu guitarra': 'Your guitar',
+  'Motor de audio nativo (CPAL) con tu pedalboard en tiempo real: la señal de tu guitarra entra, pasa por la cadena de efectos DSP (incluidos modelos NAM e IR reales) y sale por tu dispositivo de salida.':
+    'Native audio engine (CPAL) with your pedalboard in real time: your guitar signal goes in, through the DSP effect chain (including real NAM and IR models), and out to your output device.',
+  'Motor de audio y entrada': 'Audio engine and input',
+  '● Motor activo': '● Engine running',
+  '○ Motor detenido': '○ Engine stopped',
+  'Entrada de guitarra': 'Guitar input',
+  'Sin entradas detectadas': 'No inputs detected',
+  'predeterminado': 'default',
+  'Salida de audio': 'Audio output',
+  'Sin salidas detectadas': 'No outputs detected',
+  'Detener motor': 'Stop engine',
+  'Abriendo audio…': 'Opening audio…',
+  'Iniciar audio': 'Start audio',
+  '{rate} · entrada {in} can · salida {out} can': '{rate} · input {in} ch · output {out} ch',
+  'Entrada y salida deben compartir frecuencia de muestreo (48 kHz recomendado).':
+    'Input and output must share the same sample rate (48 kHz recommended).',
+  'Ganancia de entrada': 'Input gain',
+  'Volumen de salida': 'Output volume',
+  'Entrada': 'Input',
+  'Salida': 'Output',
+  'Afinador': 'Tuner',
+  'Nota detectada': 'Detected note',
+  '{cents} cents · {freq} Hz · A4 = 440 Hz': '{cents} cents · {freq} Hz · A4 = 440 Hz',
+  'Afinador: toca una cuerda…': 'Tuner: play a string…',
+  'Afinador: inicia el motor para afinar': 'Tuner: start the engine to tune',
+  'Usa auriculares para evitar acoples. Si no escuchas nada, revisa que la interfaz y la salida usen la misma frecuencia y que el monitoreo directo de la Scarlett no esté duplicando la señal.':
+    'Use headphones to avoid feedback. If you hear nothing, check that the interface and output use the same sample rate and that direct monitoring on the Scarlett is not duplicating the signal.',
+  'Cadena de efectos': 'Effect chain',
+  'Señal en serie: entrada → pedales → salida. Los cambios se aplican en tiempo real al motor.':
+    'Series signal path: input → pedals → output. Changes are applied to the engine in real time.',
+  'Añadir': 'Add',
+  '+ Añadir': '+ Add',
+  'Presets…': 'Presets…',
+  'Asignación de rig a la canción': 'Song rig assignment',
+  'Canción actual:': 'Current song:',
+  'Rig asignado: {name}': 'Assigned rig: {name}',
+  'Quitar asignación': 'Remove assignment',
+  'Sin rig asignado': 'No rig assigned',
+  'Guarda el rig como preset para poder asignarlo': 'Save the rig as a preset to assign it',
+  'Asignar «{name}» a esta canción': 'Assign “{name}” to this song',
+  'Asignar preset actual': 'Assign current preset',
+  'Cadena vacía. Añade un efecto desde la barra superior.': 'Empty chain. Add an effect from the toolbar.',
+  'Cadena de efectos en orden de señal': 'Effect chain in signal order',
+  'Modelo cargado': 'Model loaded',
+  'Arrastrar para reordenar': 'Drag to reorder',
+  'Mover {name} a la izquierda': 'Move {name} left',
+  'Mover {name} a la derecha': 'Move {name} right',
+  'Haz clic en el nombre de un pedal para ajustar sus parámetros. Usa ← → para reordenar; el motor recibe los cambios al instante. Cambiar de tema solo cambia la piel y el catálogo de efectos firma, nunca tu cadena.':
+    'Click a pedal name to adjust its parameters. Use ← → to reorder; the engine gets the changes instantly. Changing theme only changes the skin and the signature effect catalog, never your chain.',
+  'Inspector del pedal seleccionado': 'Selected pedal inspector',
+  'Cargando…': 'Loading…',
+  'Cambiar archivo': 'Change file',
+  'Quitar modelo': 'Remove model',
+  'Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).':
+    'No model loaded: signal passes through clean. Load a .nam file (WaveNet, LSTM, Linear, Sequential).',
+  'Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).':
+    'No IR loaded: signal passes through clean. Load an impulse response WAV (mono, up to 4096 taps).',
+  'Cargar modelo .nam': 'Load .nam model',
+  'Cargar IR .wav': 'Load IR .wav',
+  'Cambios en tiempo real': 'Changes in real time',
+  'En bypass: no procesa señal': 'Bypassed: no signal processing',
+  'Quitar efecto': 'Remove effect',
+  'Ajusta tu sonido': 'Shape your tone',
+  'Añade un efecto a la cadena y selecciónalo para editar sus parámetros.':
+    'Add an effect to the chain and select it to edit its parameters.',
+  'Preset «{name}» guardado.': 'Preset “{name}” saved.',
+  'Preset renombrado a «{name}».': 'Preset renamed to “{name}”.',
+  'Preset duplicado como «{name}».': 'Preset duplicated as “{name}”.',
+  'Preset «{name}» eliminado.': 'Preset “{name}” deleted.',
+  'Rig desasignado de «{name}».': 'Rig unassigned from “{name}”.',
+  'Rig «{rig}» asignado a «{song}».': 'Rig “{rig}” assigned to “{song}”.',
+  'Modelo NAM cargado: {name}': 'NAM model loaded: {name}',
+  'IR cargado: {name}': 'IR loaded: {name}',
+  'Modelo quitado.': 'Model removed.',
+  'No se pudo cargar el archivo: {err}': 'Could not load file: {err}',
+  'No se pudo quitar el modelo: {err}': 'Could not remove model: {err}',
+  'No se pudo detener el motor: {err}': 'Could not stop engine: {err}',
+  'No se pudo aplicar la cadena: {err}': 'Could not apply chain: {err}',
+  // Definiciones de efectos, categorías, parámetros y temas
+  'Compresor': 'Compressor',
+  'EQ 3 bandas': '3-band EQ',
+  'Dinámica': 'Dynamics',
+  'Ganancia': 'Gain',
+  'Tono': 'Tone',
+  'Modulación': 'Modulation',
+  'Ambiente': 'Ambience',
+  'Amplificador': 'Amplifier',
+  'Gabinete': 'Cabinet',
+  'Amplificador NAM': 'NAM amplifier',
+  'Gabinete IR': 'IR cabinet',
+  'Umbral': 'Threshold',
+  'Nivel': 'Level',
+  'Ataque': 'Attack',
+  'Graves': 'Bass',
+  'Medios': 'Mid',
+  'Agudos': 'Treble',
+  'Velocidad': 'Rate',
+  'Profundidad': 'Depth',
+  'Mezcla': 'Mix',
+  'Tiempo': 'Time',
+  'Tamaño': 'Size',
+  'Presencia': 'Presence',
+  'Resonancia': 'Resonance',
+  'Corta el ruido y el zumbido cuando no tocas. Un umbral más alto corta antes y de forma más agresiva.':
+    'Cuts noise and hum when you are not playing. A higher threshold cuts sooner and more aggressively.',
+  'Empareja el volumen de las notas y alarga la sustain sin subir el ruido de fondo.':
+    'Evens out note volume and lengthens sustain without raising background noise.',
+  'Saturación suave de válvula para riffs y solos. Reacciona al volumen de tu guitarra.':
+    'Gentle tube saturation for riffs and solos. Responds to your guitar volume.',
+  'Saturación intensa y sostenida para riffs pesados y leads.':
+    'Intense, sustained saturation for heavy riffs and leads.',
+  'Ajusta graves, medios y agudos antes o después de los pedales de ganancia.':
+    'Adjusts bass, mids and treble before or after the gain pedals.',
+  'Duplica ligeramente la señal con desafinación y retardo para un sonido amplio y cristalino.':
+    'Slightly duplicates the signal with detune and delay for a wide, shimmering sound.',
+  'Repite lo que tocas con un tiempo ajustable. Mantenlo discreto para acompañar sin ensuciar.':
+    'Repeats what you play with an adjustable time. Keep it subtle to accompany without clutter.',
+  'Coloca tu sonido en un espacio. Auméntalo en pasajes limpios y baladas.':
+    'Places your sound in a space. Raise it on clean passages and ballads.',
+  'Amplificador de válvulas simplificado (saturación suave + tono). Para un modelo neuronal real, añade Amp NAM.':
+    'Simplified tube amp (gentle saturation + tone). For a real neural model, add Amp NAM.',
+  'Filtro de gabinete aproximado (graves/agudos + resonancia). Para una respuesta de impulso real, añade Cabinet IR.':
+    'Approximate cabinet filter (low/high cut + resonance). For a real impulse response, add Cabinet IR.',
+  'Saturación gruesa y rasposa, tipo fuzz de garaje. Ideal para acordes de potencia y riffs sucios.':
+    'Thick, gritty saturation, garage fuzz style. Ideal for power chords and dirty riffs.',
+  'Reduce bits y frecuencia de muestreo para un sonido de videojuego retro.':
+    'Reduces bits and sample rate for a retro video-game sound.',
+  'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo. Carga tu modelo en el inspector; sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.':
+    'Neural .nam model (WaveNet, LSTM, Linear, Sequential) loaded from a file. Load your model in the inspector; without a model, signal passes through clean. Resamples if the model uses another sample rate.',
+  'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 4096 taps). Carga el IR en el inspector; sin archivo, la señal pasa limpia.':
+    'Real .wav impulse response: direct FIR convolution with your IR (mono, up to 4096 taps). Load the IR in the inspector; without a file, signal passes through clean.',
+  'Papel envejecido, tinta y sombras duras. Fuzz y preset Riff Crudo.':
+    'Aged paper, ink and hard shadows. Fuzz and Riff Crudo preset.',
+  'Índigo, menta y sprites 8×8. Bitcrusher y preset Arcade 8-bit.':
+    'Indigo, mint and 8×8 sprites. Bitcrusher and Arcade 8-bit preset.',
+  'Blanco y negro de fanzine. Preset Crudo B/N.': 'Black-and-white zine. Crudo B/N preset.',
+  'No se pudo leer el estado del audio: {err}': 'Could not read audio state: {err}',
+  'Speed trainer: velocidad {speed}×': 'Speed trainer: speed {speed}×',
+  'No se pudieron cargar los stems en el motor: {err}': 'Could not load stems into the engine: {err}',
+  'Pega un enlace o ID válido de YouTube (11 caracteres).': 'Paste a valid YouTube link or ID (11 characters).',
+  'No se encontró el contenedor del reproductor.': 'Player container not found.',
+  'YouTube no pudo reproducir este vídeo (ID inválido, privado o restringido).': 'YouTube could not play this video (invalid, private or restricted ID).',
+  'No se pudo reproducir la canción: {err}': 'Could not play the song: {err}',
+  'Síntesis nativa no disponible; usando alphaTab: {err}': 'Native synthesis unavailable; using alphaTab: {err}',
+  'Síntesis nativa no disponible para esta pista: {err}': 'Native synthesis unavailable for this track: {err}',
+  'Punto A marcado en {time} (se limpió B)': 'Point A set at {time} (B cleared)',
+  'Punto A marcado en {time}': 'Point A set at {time}',
+  'El punto B debe estar después del punto A.': 'Point B must be after point A.',
+  'Bucle A–B activo: {from} → {to}': 'A–B loop active: {from} → {to}',
+  'Speed trainer activo: {from}× → {to}×': 'Speed trainer active: {from}× → {to}×',
+  'No se pudo reproducir: {err}': 'Could not play: {err}',
+  'No se pudo pausar: {err}': 'Could not pause: {err}',
+  'No se pudo cambiar la velocidad: {err}': 'Could not change speed: {err}',
+  'No se pudieron recargar los stems: {err}': 'Could not reload stems: {err}',
+  'Audio vinculado a la canción.': 'Audio linked to the song.',
+  'No se pudo añadir el audio: {err}': 'Could not add audio: {err}',
+  'Audio y stems eliminados.': 'Audio and stems removed.',
+  'No se pudo quitar el audio: {err}': 'Could not remove audio: {err}',
+  'Separación de stems iniciada.': 'Stem separation started.',
+  'No se pudo iniciar la separación: {err}': 'Could not start separation: {err}',
+  'No se pudo cancelar: {err}': 'Could not cancel: {err}',
+  'Stems eliminados.': 'Stems removed.',
+  'No se pudieron borrar los stems: {err}': 'Could not delete stems: {err}',
+  'No se pudo abrir el diálogo de guardado: {err}': 'Could not open save dialog: {err}',
+  'Backing exportado ({kb} KB): {path}': 'Backing exported ({kb} KB): {path}',
+  'No se pudo exportar el backing: {err}': 'Could not export backing: {err}',
+  'stems separados en este equipo': 'stems separated on this device',
+  'tab con synth nativo del motor': 'tab with native engine synth',
+  'Pedalboard rápido': 'Quick pedalboard',
+  'Pedalboard →': 'Pedalboard →',
+  'Pistas del tab': 'Tab tracks',
+  'Pistas': 'Tracks',
+  'Sintetizando pista con el motor nativo…': 'Rendering track with the native engine…',
+  'Cargando tablatura…': 'Loading tab…',
+  'Controles de reproducción': 'Playback controls',
+  'Cargando tablatura': 'Loading tab',
+  'Sintetizando pista': 'Rendering track',
+  'Cuenta atrás': 'Count-in',
+  'Reproduciendo': 'Playing',
+  'Detenido': 'Stopped',
+  'Detener': 'Stop',
+  'Cancelar cuenta atrás': 'Cancel count-in',
+  'Pausar': 'Pause',
+  'Reproducir': 'Play',
+  'Bucle': 'Loop',
+  'Stems · motor nativo': 'Stems · native engine',
+  'Tab · synth nativo': 'Tab · native synth',
+  'YouTube · sync tab': 'YouTube · tab sync',
+  'Cuenta atrás…': 'Count-in…',
+  'Posición de reproducción': 'Playback position',
+  '{time} de {total}': '{time} of {total}',
+  'En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.': 'In YouTube mode speed uses the video player (changes pitch). Cursor, A–B loop, metronome and count-in stay synced.',
+  'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.': 'Time-stretch speed (Signalsmith Stretch): changes tempo without changing pitch. Your guitar goes through the pedalboard in the same mix.',
+  'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.': 'You can switch tracks to view and hear only that instrument from the tab.',
+  'Herramientas de práctica': 'Practice tools',
+  'Bucle A–B': 'A–B loop',
+  'Marcar punto A': 'Set point A',
+  'Marcar punto B': 'Set point B',
+  'Limpiar': 'Clear',
+  'Metrónomo': 'Metronome',
+  'Un compás de clics antes de empezar a tocar': 'One bar of clicks before you start playing',
+  'Speed trainer': 'Speed trainer',
+  'Count-in': 'Count-in',
+  'cada': 'every',
+  'hasta': 'up to',
+  'Intervalo del speed trainer en segundos': 'Speed trainer interval in seconds',
+  'Incremento de velocidad': 'Speed increment',
+  'Velocidad objetivo del speed trainer': 'Speed trainer target speed',
+  'Objetivo alcanzado': 'Target reached',
+  'Sube a {speed}× cada {sec} s': 'Raises to {speed}× every {sec} s',
+  'Vídeo de YouTube': 'YouTube video',
+  'Opcional: sincroniza la tab con un vídeo de YouTube (iframe + cursor), sin descargar su audio.': 'Optional: sync the tab with a YouTube video (iframe + cursor), without downloading its audio.',
+  'Fuente activa': 'Active source',
+  'Vídeo listo': 'Video ready',
+  'https://www.youtube.com/watch?v=… o ID de 11 caracteres': 'https://www.youtube.com/watch?v=… or 11-character ID',
+  'Enlace o ID del vídeo de YouTube': 'YouTube video link or ID',
+  'Cargando vídeo…': 'Loading video…',
+  'Cargar otro': 'Load another',
+  'Cargar vídeo': 'Load video',
+  'Salir de YouTube': 'Exit YouTube',
+  'Usar vídeo como fuente': 'Use video as source',
+  'Sincronizado con la tab · duración del vídeo {dur} · controles en el transporte.': 'Synced with the tab · video duration {dur} · controls in the transport.',
+  'Vídeo cargado ({dur}). Pulsa «Usar vídeo como fuente» para controlar la reproducción desde el transporte y sincronizar el cursor.': 'Video loaded ({dur}). Press “Use video as source” to control playback from the transport and sync the cursor.',
+  'Audio y stems de la canción': 'Song audio and stems',
+  'Canción y stems': 'Song and stems',
+  'Añade el audio original de la canción (MP3, FLAC, WAV, OGG, M4A) para separarlo en pistas y tocar encima sin la guitarra original.': 'Add the original song audio (MP3, FLAC, WAV, OGG, M4A) to separate it into tracks and play over it without the original guitar.',
+  'Procesando audio…': 'Processing audio…',
+  '+ Añadir audio': '+ Add audio',
+  'El audio se guarda solo en este equipo; nada se sube a internet.': 'Audio is stored only on this device; nothing is uploaded to the internet.',
+  '{dur} · {rate} kHz · WAV de trabajo estéreo': '{dur} · {rate} kHz · stereo working WAV',
+  'Cambiar': 'Change',
+  'Quitar': 'Remove',
+  'Progreso de separación': 'Separation progress',
+  'Separando pistas…': 'Separating tracks…',
+  'Progreso de separación de stems': 'Stem separation progress',
+  'Lleva {sec} s · modelo {model}': 'Elapsed {sec} s · model {model}',
+  'No se pudo separar': 'Separation failed',
+  'Error desconocido del worker.': 'Unknown worker error.',
+  'Mezcla de stems': 'Stem mixer',
+  'Separado en este equipo · {model}': 'Separated on this device · {model}',
+  'Fuente de sonido': 'Sound source',
+  'Fuente': 'Source',
+  'Stems': 'Stems',
+  'Tab (MIDI)': 'Tab (MIDI)',
+  'Cargando stems en el motor…': 'Loading stems into the engine…',
+  'Modos rápidos de mezcla': 'Quick mix modes',
+  'Silencia la guitarra original para tocar tú': 'Mute the original guitar so you can play',
+  'El modelo rápido no separa la guitarra; usa Equilibrado': 'The fast model does not separate guitar; use Balanced',
+  'Sin guitarra': 'No guitar',
+  'Aísla la guitarra original para estudiarla': 'Solo the original guitar to study it',
+  'Solo guitarra': 'Guitar only',
+  'Todo': 'All',
+  'Este modelo junta la guitarra en «Otros». Usa Equilibrado para poder silenciarla por separado.': 'This model puts the guitar inside “Other”. Use Balanced to mute it separately.',
+  'Silenciar {label}': 'Mute {label}',
+  'Solo {label}': 'Solo {label}',
+  'Volumen de {label}': 'Volume for {label}',
+  'Fuera — suena tu guitarra': 'Muted — your guitar plays',
+  'Pulsa ▶ para escuchar. El motor de audio se inicia solo si estaba detenido.': 'Press ▶ to listen. The audio engine starts automatically if it was stopped.',
+  'Fuente Tab (MIDI): se sintetiza el tab con SoundFont.': 'Tab (MIDI) source: the tab is synthesized with the SoundFont.',
+  'Exportar backing': 'Export backing',
+  'Formato de exportación': 'Export format',
+  'Aplica la mezcla actual (M/S/volumen)': 'Applies the current mix (M/S/volume)',
+  'Exportando…': 'Exporting…',
+  'Exportar': 'Export',
+  'La exportación aplica la mezcla actual (M/S/volumen); WAV/FLAC/MP3 se codifican en este equipo.': 'Export applies the current mix (M/S/volume); WAV/FLAC/MP3 are encoded on this device.',
+  'Borrar stems': 'Delete stems',
+  'Separar pistas': 'Separate tracks',
+  'Separación cancelada.': 'Separation cancelled.',
+  'Modelo de separación': 'Separation model',
+  'Reintentar separación': 'Retry separation',
+  'La primera vez se descarga el modelo (necesita internet). La inferencia corre en este equipo y usa CUDA si está disponible.': 'The model is downloaded the first time (requires internet). Inference runs on this device and uses CUDA if available.',
+  'Equilibrado · 6 pistas': 'Balanced · 6 tracks',
+  'Separa voces, batería, bajo, guitarra, piano y otros. Usa la GPU (CUDA) si está disponible.': 'Separates vocals, drums, bass, guitar, piano and other. Uses the GPU (CUDA) if available.',
+  'Demucs v4 (htdemucs_6s) · código MIT · pesos solo uso científico según su autor': 'Demucs v4 (htdemucs_6s) · MIT code · weights for scientific use only according to its author',
+  'Rápido · 4 pistas': 'Fast · 4 tracks',
+  'Voces, batería, bajo y otros (guitarra y demás instrumentos juntos). Modelo más ligero.': 'Vocals, drums, bass and other (guitar and other instruments together). Lighter model.',
+  'Demucs v4 (htdemucs) · código MIT · pesos solo uso científico según su autor': 'Demucs v4 (htdemucs) · MIT code · weights for scientific use only according to its author',
+  'Iniciando worker…': 'Starting worker…',
+  'Preparando el separador…': 'Preparing separator…',
+  'Cargando modelo de separación…': 'Loading separation model…',
+  'Guardando stems…': 'Saving stems…',
+  'Listo': 'Ready',
+  'Separación cancelada': 'Separation cancelled',
+  'Error': 'Error',
+  'Sin práctica registrada': 'No practice recorded',
+  '{time} practicados': '{time} practiced',
+  '{n} sesión': '{n} session',
+  '{n} sesiones': '{n} sessions',
+  'máx {speed}×': 'max {speed}×',
+  'La API de YouTube no está disponible.': 'The YouTube API is not available.',
+  'No se pudo cargar youtube.com/iframe_api. Revisa la conexión a internet.': 'Could not load youtube.com/iframe_api. Check your internet connection.',
+  'YouTube IFrame API no respondió a tiempo. Revisa la conexión a internet.': 'YouTube IFrame API did not respond in time. Check your internet connection.',
+
+  '¿Quitar el audio vinculado y los stems generados de esta canción?': 'Remove the linked audio and generated stems from this song?',
+  '¿Borrar los stems generados? Podrás volver a separarlos cuando quieras.': 'Delete the generated stems? You can separate them again whenever you want.',
+};
+
+interface I18nValue {
+  lang: Lang;
+  setLang: (lang: Lang) => void;
+  t: (key: string, vars?: Record<string, string | number>) => string;
+}
+
+function interpolate(text: string, vars?: Record<string, string | number>): string {
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (match, key) => (key in vars ? String(vars[key]) : match));
+}
+
+const I18nContext = createContext<I18nValue>({
+  lang: 'es',
+  setLang: () => undefined,
+  t: (key, vars) => interpolate(key, vars),
+});
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLang] = useState<Lang>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'es';
+    } catch {
+      return 'es';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, lang);
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }, [lang]);
+
+  const value = useMemo<I18nValue>(
+    () => ({
+      lang,
+      setLang,
+      t: (key, vars) => interpolate(lang === 'en' ? EN[key] ?? key : key, vars),
+    }),
+    [lang],
+  );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useI18n(): I18nValue {
+  return useContext(I18nContext);
+}

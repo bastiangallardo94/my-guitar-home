@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, isTauri } from './api';
+import { useI18n } from './lib/i18n';
 import LibraryView from './views/LibraryView';
 import PracticeView from './views/PracticeView';
 import RigView from './views/RigView';
@@ -17,6 +18,7 @@ const NAV: { id: View; label: string }[] = [
 ];
 
 export default function App() {
+  const { t } = useI18n();
   const [view, setView] = useState<View>('biblioteca');
   const [songs, setSongs] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,15 +75,15 @@ export default function App() {
           main?.focus();
         }}
       >
-        Saltar al contenido
+        {t('Saltar al contenido')}
       </a>
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('biblioteca')}>
           <span className="brand-mark" aria-hidden="true">♪</span>
           <span className="brand-text"><strong>My Guitar</strong><span>Home</span></span>
-          <span className="sr-only">— ir a Biblioteca</span>
+          <span className="sr-only">{t('— ir a Biblioteca')}</span>
         </button>
-        <nav className="top-nav" aria-label="Principal">
+        <nav className="top-nav" aria-label={t('Principal')}>
           <ul className="nav-list">
             {NAV.map((item) => (
               <li key={item.id}>
@@ -91,7 +93,7 @@ export default function App() {
                   aria-current={view === item.id ? 'page' : undefined}
                   onClick={() => setView(item.id)}
                 >
-                  {item.label}
+                  {t(item.label)}
                   {item.id === 'biblioteca' && <span className="nav-badge">{songs.length}</span>}
                 </button>
               </li>
@@ -102,16 +104,16 @@ export default function App() {
         <div className="top-tools">
           {practiceSong && (
             <button type="button" className="now-chip" onClick={() => setView('practica')}>
-              <span className="now-chip-text"><strong>{practiceSong.title}</strong><small>{practiceSong.artist || 'Artista desconocido'}</small></span>
-              <span className="sr-only">— Ir a Práctica</span>
+              <span className="now-chip-text"><strong>{practiceSong.title}</strong><small>{practiceSong.artist || t('Artista desconocido')}</small></span>
+              <span className="sr-only">{t('— Ir a Práctica')}</span>
             </button>
           )}
-          <button type="button" className={`icon-btn ${view === 'ajustes' ? 'is-active' : ''}`} onClick={() => setView('ajustes')} aria-label="Ajustes" title="Ajustes">⚙</button>
+          <button type="button" className={`icon-btn ${view === 'ajustes' ? 'is-active' : ''}`} onClick={() => setView('ajustes')} aria-label={t('Ajustes')} title={t('Ajustes')}>⚙</button>
         </div>
       </header>
 
       <main className="main" id="main" tabIndex={-1}>
-        {error && view === 'biblioteca' && <div className="global-error" role="alert">{error}</div>}
+        {error && view === 'biblioteca' && <div className="global-error" role="alert">{t(error)}</div>}
 
         {view === 'buscar' && <SearchView songs={songs} onPractice={openSong} onNotify={notify} />}
         {view === 'biblioteca' && (
@@ -133,9 +135,9 @@ export default function App() {
             <div className="view-inner">
               <div className="empty-state card">
                 <span className="empty-ic" aria-hidden="true">♪</span>
-                <h2>Elige una canción para practicar</h2>
-                <p>Tu biblioteca está vacía. Importa una tab para empezar.</p>
-                <button type="button" className="btn btn-primary" onClick={() => setView('biblioteca')}>Ir a Biblioteca</button>
+                <h2>{t('Elige una canción para practicar')}</h2>
+                <p>{t('Tu biblioteca está vacía. Importa una tab para empezar.')}</p>
+                <button type="button" className="btn btn-primary" onClick={() => setView('biblioteca')}>{t('Ir a Biblioteca')}</button>
               </div>
             </div>
           )
@@ -147,7 +149,7 @@ export default function App() {
       {toast && (
         <div className="toast" role="status" aria-live="polite" aria-atomic="true">
           <span>{toast}</span>
-          <button type="button" onClick={() => setToast('')} aria-label="Cerrar notificación">×</button>
+          <button type="button" onClick={() => setToast('')} aria-label={t('Cerrar notificación')}>×</button>
         </div>
       )}
     </div>

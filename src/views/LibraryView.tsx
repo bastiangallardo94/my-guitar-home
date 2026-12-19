@@ -4,6 +4,7 @@ import { formatPracticeTime } from '../lib/practiceTools';
 import { initials, instrumentLabel, normalizeInstrument } from '../lib/format';
 import { parseTabMetadata } from '../lib/alpha';
 import { findAnyPreset, loadUserPresets, presetForSong } from '../lib/rig';
+import { useI18n } from '../lib/i18n';
 import type { PracticeStats, Song } from '../types';
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 const ACCEPT = '.gp,.gp3,.gp4,.gp5,.gp6,.gpx,.musicxml,.mxl,.xml,.capx,.alphatex,.tex';
 
 export default function LibraryView({ songs, loading, error, onRefresh, onPractice, onNotify }: Props) {
+  const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [statsMap, setStatsMap] = useState<Record<string, PracticeStats>>({});
@@ -49,7 +51,7 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
         try {
           meta = parseTabMetadata(bytes);
         } catch (err) {
-          onNotify(`No se pudo leer «${file.name}» como tab: ${String(err)}`);
+          onNotify(t('No se pudo leer «{name}» como tab: {err}', { name: file.name, err: String(err) }));
           continue;
         }
         await api.importTab({
@@ -61,23 +63,23 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
         });
         imported += 1;
       } catch (err) {
-        onNotify(`Error al importar «${file.name}»: ${String(err)}`);
+        onNotify(t('Error al importar «{name}»: {err}', { name: file.name, err: String(err) }));
       }
     }
     await onRefresh();
     setBusy(false);
     if (inputRef.current) inputRef.current.value = '';
-    if (imported > 0) onNotify(imported === 1 ? 'Tab importada a tu biblioteca.' : `${imported} tabs importadas a tu biblioteca.`);
+    if (imported > 0) onNotify(imported === 1 ? t('Tab importada a tu biblioteca.') : t('{count} tabs importadas a tu biblioteca.', { count: imported }));
   }
 
   async function handleDelete(song: Song) {
-    if (!window.confirm(`¿Eliminar «${song.title}» de tu biblioteca? Se borrarán el tab, el audio vinculado y los stems generados en este equipo.`)) return;
+    if (!window.confirm(t('¿Eliminar «{title}» de tu biblioteca? Se borrarán el tab, el audio vinculado y los stems generados en este equipo.', { title: song.title }))) return;
     try {
       await api.deleteSong(song.id);
       await onRefresh();
-      onNotify(`«${song.title}» eliminada.`);
+      onNotify(t('«{title}» eliminada.', { title: song.title }));
     } catch (err) {
-      onNotify(`No se pudo eliminar: ${String(err)}`);
+      onNotify(t('No se pudo eliminar: {err}', { err: String(err) }));
     }
   }
 
@@ -85,32 +87,32 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
     <div className="view-inner">
       <header className="view-head">
         <div>
-          <span className="eyebrow">Tu música</span>
-          <h1>Biblioteca</h1>
-          <p className="subtitle">Tus tabs locales. Importa archivos Guitar Pro, MusicXML, Capella o alphaTex y practícalos con alphaTab.</p>
+          <span className="eyebrow">{t('Tu música')}</span>
+          <h1>{t('Biblioteca')}</h1>
+          <p className="subtitle">{t('Tus tabs locales. Importa archivos Guitar Pro, MusicXML, Capella o alphaTex y practícalos con alphaTab.')}</p>
         </div>
         <div className="head-actions">
           <input ref={inputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void handleFiles(e.target.files)} />
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => inputRef.current?.click()}>
-            {busy ? 'Importando…' : '+ Importar tab'}
+            {busy ? t('Importando…') : t('+ Importar tab')}
           </button>
         </div>
       </header>
 
       <div className="notice">
-        <strong>Formatos:</strong>&nbsp;.gp3–.gp8, .gpx, .gp, .musicxml, .mxl, .capx, .alphatex. Los archivos se copian a la carpeta local de la app; nada se sube a internet.
+        <strong>{t('Formatos:')}</strong>&nbsp;{t('.gp3–.gp8, .gpx, .gp, .musicxml, .mxl, .capx, .alphatex. Los archivos se copian a la carpeta local de la app; nada se sube a internet.')}
       </div>
 
-      {error && <div className="banner-error" role="alert">{error}</div>}
+      {error && <div className="banner-error" role="alert">{t(error)}</div>}
 
       {loading ? (
-        <div className="empty-state">Cargando biblioteca…</div>
+        <div className="empty-state">{t('Cargando biblioteca…')}</div>
       ) : songs.length === 0 ? (
         <div className="empty-state card">
           <span className="empty-ic" aria-hidden="true">♪</span>
-          <h2>Aún no hay canciones</h2>
-          <p>Importa una tab desde tu computador para empezar a practicar. También puedes buscarlas en el catálogo y enlazar a Songsterr.</p>
-          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>Importar mi primera tab</button>
+          <h2>{t('Aún no hay canciones')}</h2>
+          <p>{t('Importa una tab desde tu computador para empezar a practicar. También puedes buscarlas en el catálogo y enlazar a Songsterr.')}</p>
+          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>{t('Importar mi primera tab')}</button>
         </div>
       ) : (
         <ul className="song-grid">
@@ -119,33 +121,33 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
               <div className="song-cover" aria-hidden="true"><span className="initials">{initials(song.title)}</span><span className="fmt-badge">.{song.tabFormat}</span></div>
               <div className="song-body">
                 <h2 className="song-title">{song.title}</h2>
-                <p className="song-artist">{song.artist || 'Artista desconocido'}</p>
+                <p className="song-artist">{song.artist || t('Artista desconocido')}</p>
                 {statsMap[song.id] && statsMap[song.id].totalMs > 0 && (
                   <p className="song-stats">
-                    Practicado {formatPracticeTime(statsMap[song.id].totalMs)}
-                    {statsMap[song.id].sessions > 1 ? ` · ${statsMap[song.id].sessions} sesiones` : ''}
-                    {statsMap[song.id].maxSpeed > 0 ? ` · máx ${statsMap[song.id].maxSpeed.toFixed(2)}×` : ''}
+                    {t('Practicado {time}', { time: formatPracticeTime(statsMap[song.id].totalMs) })}
+                    {statsMap[song.id].sessions > 1 ? t(' · {count} sesiones', { count: statsMap[song.id].sessions }) : ''}
+                    {statsMap[song.id].maxSpeed > 0 ? t(' · máx {speed}×', { speed: statsMap[song.id].maxSpeed.toFixed(2) }) : ''}
                   </p>
                 )}
                 <div className="chips">
-                  {song.tracks.map((t) => <span key={t.id} className="chip">{instrumentLabel(t.instrument)}</span>)}
+                  {song.tracks.map((tr) => <span key={tr.id} className="chip">{t(instrumentLabel(tr.instrument))}</span>)}
                   {song.hasStems ? (
-                    <span className="chip chip-ok">Stems listos</span>
+                    <span className="chip chip-ok">{t('Stems listos')}</span>
                   ) : song.hasAudio ? (
-                    <span className="chip chip-info">Con audio</span>
+                    <span className="chip chip-info">{t('Con audio')}</span>
                   ) : (
-                    <span className="chip">Solo tab</span>
+                    <span className="chip">{t('Solo tab')}</span>
                   )}
                   {(() => {
                     const assigned = presetForSong(song.id);
                     return assigned && findAnyPreset(assigned, loadUserPresets()) ? (
-                      <span className="chip chip-rig">Rig: {assigned}</span>
+                      <span className="chip chip-rig">{t('Rig: {name}', { name: t(assigned) })}</span>
                     ) : null;
                   })()}
                 </div>
                 <div className="song-actions">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>Practicar</button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleDelete(song)} aria-label={`Eliminar ${song.title}`}>Eliminar</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>{t('Practicar')}</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleDelete(song)} aria-label={t('Eliminar {name}', { name: song.title })}>{t('Eliminar')}</button>
                 </div>
               </div>
             </li>

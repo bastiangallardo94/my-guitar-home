@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useModalFocus } from '../lib/useModalFocus';
+import { useI18n } from '../lib/i18n';
 import {
   PEDAL_THEMES,
   RIG_PRESETS,
@@ -28,8 +29,8 @@ type Action =
   | { mode: 'rename'; source: string; value: string; error: string }
   | { mode: 'duplicate'; source: string; value: string; error: string };
 
-function themeName(id?: PedalThemeId): string {
-  if (!id) return 'Sin tema';
+function themeName(id: PedalThemeId | undefined, t: (k: string) => string): string {
+  if (!id) return t('Sin tema');
   return PEDAL_THEMES.find((t) => t.id === id)?.name ?? id;
 }
 
@@ -45,6 +46,7 @@ export default function PresetsModal({
   onDelete,
   onClose,
 }: Props) {
+  const { t } = useI18n();
   const [action, setAction] = useState<Action>({ mode: 'save', value: '', error: '' });
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -97,7 +99,7 @@ export default function PresetsModal({
   }
 
   function handleDelete(name: string) {
-    if (!window.confirm(`¿Eliminar el preset «${name}»?`)) return;
+    if (!window.confirm(t('¿Eliminar el preset «{name}»?', { name: t(name) }))) return;
     onDelete(name);
     if (action.mode !== 'save' && action.source === name) {
       setAction({ mode: 'save', value: '', error: '' });
@@ -117,11 +119,11 @@ export default function PresetsModal({
       >
         <header className="quick-rig-head">
           <div>
-            <span className="eyebrow">Rig</span>
-            <h2 id="presets-title">Presets</h2>
+            <span className="eyebrow">{t('Rig')}</span>
+            <h2 id="presets-title">{t('Presets')}</h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            ✕ Cerrar
+            ✕ {t('Cerrar')}
           </button>
         </header>
 
@@ -129,20 +131,20 @@ export default function PresetsModal({
           {action.mode === 'save' && (
             <>
               <label className="field field-inline">
-                <span className="tool-label">Guardar rig actual como</span>
+                <span className="tool-label">{t('Guardar rig actual como')}</span>
                 <input
                   className="text-input"
                   type="text"
                   value={action.value}
                   maxLength={48}
-                  placeholder="Mi preset"
-                  aria-label="Nombre del nuevo preset"
+                  placeholder={t('Mi preset')}
+                  aria-label={t('Nombre del nuevo preset')}
                   onChange={(e) => setAction({ ...action, value: e.target.value, error: '' })}
                 />
               </label>
-              <button type="submit" className="btn btn-primary btn-sm">Guardar</button>
+              <button type="submit" className="btn btn-primary btn-sm">{t('Guardar')}</button>
               <span className="hint">
-                {currentNodes.length} pedales · tema {currentThemeName} · {RIG_PRESETS.length} de fábrica + {userPresets.length} tuyos
+                {t('{nodes} pedales · tema {theme} · {factory} de fábrica + {own} tuyos', { nodes: currentNodes.length, theme: currentThemeName, factory: RIG_PRESETS.length, own: userPresets.length })}
               </span>
             </>
           )}
@@ -150,7 +152,7 @@ export default function PresetsModal({
             <>
               <label className="field field-inline">
                 <span className="tool-label">
-                  {action.mode === 'rename' ? `Nuevo nombre para «${action.source}»` : `Nombre de la copia de «${action.source}»`}
+                  {action.mode === 'rename' ? t('Nuevo nombre para «{name}»', { name: t(action.source) }) : t('Nombre de la copia de «{name}»', { name: t(action.source) })}
                 </span>
                 <input
                   ref={inputRef}
@@ -158,30 +160,30 @@ export default function PresetsModal({
                   type="text"
                   value={action.value}
                   maxLength={48}
-                  aria-label={action.mode === 'rename' ? 'Nuevo nombre del preset' : 'Nombre de la copia'}
+                  aria-label={action.mode === 'rename' ? t('Nuevo nombre del preset') : t('Nombre de la copia')}
                   onChange={(e) => setAction({ ...action, value: e.target.value, error: '' })}
                 />
               </label>
               <button type="submit" className="btn btn-primary btn-sm">
-                {action.mode === 'rename' ? 'Renombrar' : 'Duplicar'}
+                {action.mode === 'rename' ? t('Renombrar') : t('Duplicar')}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAction({ mode: 'save', value: '', error: '' })}>
                 Cancelar
               </button>
             </>
           )}
-          {action.error && <span className="preset-error" role="alert">{action.error}</span>}
+          {action.error && <span className="preset-error" role="alert">{t(action.error)}</span>}
         </form>
 
-        <ul className="preset-list" aria-label="Presets disponibles">
+        <ul className="preset-list" aria-label={t('Presets disponibles')}>
           {options.map((opt) => {
             const isActive = opt.name === currentPreset;
             return (
               <li key={opt.name} className={`preset-row ${isActive ? 'is-active' : ''}`}>
                 <div className="preset-info">
-                  <strong>{opt.name}</strong>
+                  <strong>{t(opt.name)}</strong>
                   <small>
-                    {opt.factory ? 'Fábrica' : 'Usuario'} · {opt.nodeCount} pedales · tema {themeName(opt.theme)}
+                    {t('{kind} · {count} pedales · tema {theme}', { kind: opt.factory ? t('Fábrica') : t('Usuario'), count: opt.nodeCount, theme: themeName(opt.theme, t) })}
                   </small>
                 </div>
                 <div className="preset-actions">
@@ -194,7 +196,7 @@ export default function PresetsModal({
                       onClose();
                     }}
                   >
-                    {isActive ? 'Activo' : 'Cargar'}
+                    {isActive ? t('Activo') : t('Cargar')}
                   </button>
                   {!opt.factory && (
                     <>

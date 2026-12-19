@@ -36,6 +36,7 @@ import {
   type PracticeToolsSettings,
 } from '../lib/practiceTools';
 import { loadYouTubeApi, parseYouTubeId } from '../lib/youtube';
+import { useI18n } from '../lib/i18n';
 import type { AudioInfo, PlayerInfo, PracticeStats, Song, StemJobStatus } from '../types';
 
 interface Props {
@@ -100,6 +101,7 @@ function buildTrackMidi(score: any, settings: alphaTab.Settings, trackIndex: num
 }
 
 export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Props) {
+  const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<any>(null);
@@ -255,7 +257,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         if (!cancelled) setAudio(info);
       })
       .catch((err) => {
-        if (!cancelled) setError(`No se pudo leer el estado del audio: ${String(err)}`);
+        if (!cancelled) setError(t('No se pudo leer el estado del audio: {err}', { err: String(err) }));
       });
     void refreshStemStatus();
     return () => {
@@ -369,16 +371,16 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     trainerElapsedRef.current = 0;
     if (!playing || !tools.trainer.enabled) return;
     const id = window.setInterval(() => {
-      const t = toolsRef.current.trainer;
-      if (!t.enabled) return;
+      const trainer = toolsRef.current.trainer;
+      if (!trainer.enabled) return;
       trainerElapsedRef.current += 1;
-      if (trainerElapsedRef.current >= t.intervalSec) {
+      if (trainerElapsedRef.current >= trainer.intervalSec) {
         trainerElapsedRef.current = 0;
         const cur = speedRef.current;
-        if (cur < t.target - 0.001) {
-          const next = Math.min(t.target, Math.round((cur + t.step) * 100) / 100);
+        if (cur < trainer.target - 0.001) {
+          const next = Math.min(trainer.target, Math.round((cur + trainer.step) * 100) / 100);
           handleSpeed(next);
-          onNotify(`Speed trainer: velocidad ${next.toFixed(2)}×`);
+          onNotify(t('Speed trainer: velocidad {speed}×', { speed: next.toFixed(2) }));
         }
       }
     }, 1000);
@@ -441,7 +443,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       .catch((err) => {
         if (cancelled) return;
         setStemsInfo(null);
-        setError(`No se pudieron cargar los stems en el motor: ${String(err)}`);
+        setError(t('No se pudieron cargar los stems en el motor: {err}', { err: String(err) }));
         setLoadingStems(false);
       });
     return () => {
@@ -465,7 +467,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   async function loadYouTubeVideo() {
     const id = parseYouTubeId(ytUrl);
     if (!id) {
-      setYtError('Pega un enlace o ID válido de YouTube (11 caracteres).');
+      setYtError(t('Pega un enlace o ID válido de YouTube (11 caracteres).'));
       return;
     }
     setYtLoading(true);
@@ -475,7 +477,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     try {
       const YT = await loadYouTubeApi();
       const host = ytMountRef.current;
-      if (!host) throw new Error('No se encontró el contenedor del reproductor.');
+      if (!host) throw new Error(t('No se encontró el contenedor del reproductor.'));
       try {
         ytPlayerRef.current?.destroy?.();
       } catch {
@@ -523,7 +525,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           },
           onError: () => {
             if (ytPlayerRef.current !== player) return;
-            setYtError('YouTube no pudo reproducir este vídeo (ID inválido, privado o restringido).');
+            setYtError(t('YouTube no pudo reproducir este vídeo (ID inválido, privado o restringido).'));
             setYtLoading(false);
             setYtReady(false);
             ytReadyRef.current = false;
@@ -532,7 +534,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       });
       ytPlayerRef.current = player;
     } catch (err) {
-      setYtError(String(err instanceof Error ? err.message : err));
+      setYtError(t(String(err instanceof Error ? err.message : err)));
       setYtLoading(false);
     }
   }
@@ -628,7 +630,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               tabWantsPlay = true;
               void ensureEngineAndPlay().catch((err) => {
                 tabWantsPlay = false;
-                onNotify(`No se pudo reproducir la canción: ${String(err)}`);
+                onNotify(t('No se pudo reproducir la canción: {err}', { err: String(err) }));
                 try {
                   at.pause();
                 } catch {
@@ -701,7 +703,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             if (cancelled || req !== synthRequestRef.current) return;
             setSynthBusy(false);
             setNativeFallback(true);
-            onNotify(`Síntesis nativa no disponible; usando alphaTab: ${String(err)}`);
+            onNotify(t('Síntesis nativa no disponible; usando alphaTab: {err}', { err: String(err) }));
           }
         };
 
@@ -959,7 +961,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         if (req !== synthRequestRef.current) return;
         setSynthBusy(false);
         setNativeFallback(true);
-        onNotify(`Síntesis nativa no disponible para esta pista: ${String(err)}`);
+        onNotify(t('Síntesis nativa no disponible para esta pista: {err}', { err: String(err) }));
       }
     })();
   }
@@ -1004,23 +1006,23 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     if (loopB && loopB.tick <= point.tick + 20) {
       setLoopB(null);
       applyLoopRange(point, null);
-      onNotify(`Punto A marcado en ${formatMs(time)} (se limpió B)`);
+      onNotify(t('Punto A marcado en {time} (se limpió B)', { time: formatMs(time) }));
       return;
     }
     if (loopB) applyLoopRange(point, loopB);
-    onNotify(`Punto A marcado en ${formatMs(time)}`);
+    onNotify(t('Punto A marcado en {time}', { time: formatMs(time) }));
   }
 
   function markB() {
     if (!loopA || loading || synthBusy) return;
     if (tick <= loopA.tick + 20) {
-      onNotify('El punto B debe estar después del punto A.');
+      onNotify(t('El punto B debe estar después del punto A.'));
       return;
     }
     const point = { tick, ms: time };
     setLoopB(point);
     applyLoopRange(loopA, point);
-    onNotify(`Bucle A–B activo: ${formatMs(loopA.ms)} → ${formatMs(time)}`);
+    onNotify(t('Bucle A–B activo: {from} → {to}', { from: formatMs(loopA.ms), to: formatMs(time) }));
   }
 
   function clearLoopRange() {
@@ -1048,7 +1050,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       trainer: { ...toolsRef.current.trainer, enabled },
     });
     if (enabled) {
-      onNotify(`Speed trainer activo: ${speedRef.current.toFixed(2)}× → ${toolsRef.current.trainer.target.toFixed(2)}×`);
+      onNotify(t('Speed trainer activo: {from}× → {to}×', { from: speedRef.current.toFixed(2), to: toolsRef.current.trainer.target.toFixed(2) }));
     }
   }
 
@@ -1091,7 +1093,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       try {
         apiRef.current?.playPause();
       } catch (err) {
-        onNotify(`No se pudo reproducir: ${String(err)}`);
+        onNotify(t('No se pudo reproducir: {err}', { err: String(err) }));
       }
     }, totalMs);
   }
@@ -1105,7 +1107,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       try {
         apiRef.current?.playPause();
       } catch (err) {
-        onNotify(`No se pudo pausar: ${String(err)}`);
+        onNotify(t('No se pudo pausar: {err}', { err: String(err) }));
       }
       return;
     }
@@ -1120,7 +1122,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     try {
       apiRef.current?.playPause();
     } catch (err) {
-      onNotify(`No se pudo reproducir: ${String(err)}`);
+      onNotify(t('No se pudo reproducir: {err}', { err: String(err) }));
     }
   }
 
@@ -1169,7 +1171,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       return;
     }
     if (nativeSpeedActive) {
-      void api.setStemSpeed(value).catch((err) => onNotify(`No se pudo cambiar la velocidad: ${String(err)}`));
+      void api.setStemSpeed(value).catch((err) => onNotify(t('No se pudo cambiar la velocidad: {err}', { err: String(err) })));
       return;
     }
     try {
@@ -1219,7 +1221,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       void api
         .loadSongStems(song.id)
         .then(() => pushMixToEngine(mix, api.setStemGain, api.setStemMute, api.setStemSolo))
-        .catch((err) => onNotify(`No se pudieron recargar los stems: ${String(err)}`));
+        .catch((err) => onNotify(t('No se pudieron recargar los stems: {err}', { err: String(err) })));
     }
   }
 
@@ -1237,9 +1239,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       setMix({});
       setSourceChoice(null);
       await refreshStemStatus();
-      onNotify('Audio vinculado a la canción.');
+      onNotify(t('Audio vinculado a la canción.'));
     } catch (err) {
-      setError(`No se pudo añadir el audio: ${String(err)}`);
+      setError(t('No se pudo añadir el audio: {err}', { err: String(err) }));
     } finally {
       setAudioBusy(false);
       if (audioInputRef.current) audioInputRef.current.value = '';
@@ -1247,7 +1249,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   }
 
   async function handleRemoveAudio() {
-    if (!window.confirm('¿Quitar el audio vinculado y los stems generados de esta canción?')) return;
+    if (!window.confirm(t('¿Quitar el audio vinculado y los stems generados de esta canción?'))) return;
     setAudioBusy(true);
     setError('');
     try {
@@ -1257,9 +1259,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       setStemsInfo(null);
       setMix({});
       setSourceChoice(null);
-      onNotify('Audio y stems eliminados.');
+      onNotify(t('Audio y stems eliminados.'));
     } catch (err) {
-      setError(`No se pudo quitar el audio: ${String(err)}`);
+      setError(t('No se pudo quitar el audio: {err}', { err: String(err) }));
     } finally {
       setAudioBusy(false);
     }
@@ -1270,9 +1272,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     try {
       await api.startStemSeparation(song.id, model);
       await refreshStemStatus();
-      onNotify('Separación de stems iniciada.');
+      onNotify(t('Separación de stems iniciada.'));
     } catch (err) {
-      setError(`No se pudo iniciar la separación: ${String(err)}`);
+      setError(t('No se pudo iniciar la separación: {err}', { err: String(err) }));
     }
   }
 
@@ -1280,13 +1282,13 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     try {
       await api.cancelStemSeparation(song.id);
     } catch (err) {
-      onNotify(`No se pudo cancelar: ${String(err)}`);
+      onNotify(t('No se pudo cancelar: {err}', { err: String(err) }));
     }
     await refreshStemStatus();
   }
 
   async function handleClearStems() {
-    if (!window.confirm('¿Borrar los stems generados? Podrás volver a separarlos cuando quieras.')) return;
+    if (!window.confirm(t('¿Borrar los stems generados? Podrás volver a separarlos cuando quieras.'))) return;
     setError('');
     try {
       await api.clearStems(song.id);
@@ -1294,9 +1296,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       setMix({});
       setSourceChoice(null);
       await refreshStemStatus();
-      onNotify('Stems eliminados.');
+      onNotify(t('Stems eliminados.'));
     } catch (err) {
-      setError(`No se pudieron borrar los stems: ${String(err)}`);
+      setError(t('No se pudieron borrar los stems: {err}', { err: String(err) }));
     }
   }
 
@@ -1315,7 +1317,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         filters: [{ name: exportFormat.toUpperCase(), extensions: [exportFormat] }],
       });
     } catch (err) {
-      setError(`No se pudo abrir el diálogo de guardado: ${String(err)}`);
+      setError(t('No se pudo abrir el diálogo de guardado: {err}', { err: String(err) }));
       return;
     }
     if (!target) return;
@@ -1323,9 +1325,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     try {
       const res = await api.exportBacking(song.id, mix, exportFormat, target);
       const kb = Math.max(1, Math.round(res.bytes / 1024));
-      onNotify(`Backing exportado (${kb} KB): ${res.path}`);
+      onNotify(t('Backing exportado ({kb} KB): {path}', { kb, path: res.path }));
     } catch (err) {
-      setError(`No se pudo exportar el backing: ${String(err)}`);
+      setError(t('No se pudo exportar el backing: {err}', { err: String(err) }));
     } finally {
       setExportBusy(false);
     }
@@ -1355,43 +1357,43 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     <div className="view-inner wide">
       <header className="practice-head">
         <div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Biblioteca</button>
-          <span className="eyebrow">Práctica</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← {t('Biblioteca')}</button>
+          <span className="eyebrow">{t('Práctica')}</span>
           <h1>{song.title}</h1>
           <p className="subtitle">
-            {song.artist || 'Artista desconocido'} · tab .{song.tabFormat} ·{' '}
-            {stemsReady ? 'stems separados en este equipo' : 'tab con synth nativo del motor'}
+            {song.artist || t('Artista desconocido')} · tab .{song.tabFormat} ·{' '}
+            {stemsReady ? t('stems separados en este equipo') : t('tab con synth nativo del motor')}
           </p>
           <p className="hint practice-stats-line" aria-live="polite">
-            {statsSummary(stats)}
+            {statsSummary(stats, t)}
           </p>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>Pedalboard rápido</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>Pedalboard →</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>{t('Pedalboard rápido')}</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>{t('Pedalboard →')}</button>
         </div>
       </header>
 
       {tracks.length > 0 && (
-        <div className="track-bar" role="group" aria-label="Pistas del tab">
-          <span className="filter-label">Pistas</span>
-          {tracks.map((t, i) => (
+        <div className="track-bar" role="group" aria-label={t('Pistas del tab')}>
+          <span className="filter-label">{t('Pistas')}</span>
+          {tracks.map((tr, i) => (
             <button key={i} type="button" className="track-tab" aria-pressed={i === trackIndex} onClick={() => selectTrack(i)}>
-              <strong>{t.name}</strong>
-              <small>{instrumentLabel(t.instrument)}</small>
+              <strong>{tr.name}</strong>
+              <small>{t(instrumentLabel(tr.instrument))}</small>
             </button>
           ))}
         </div>
       )}
 
-      {error && <div className="banner-error" role="alert">{error}</div>}
+      {error && <div className="banner-error" role="alert">{t(error)}</div>}
 
       <div className="practice-layout">
         <div className="practice-main">
           <div className="card viewer">
             {loading && (
               <div className="viewer-loading">
-                {synthBusy ? 'Sintetizando pista con el motor nativo…' : 'Cargando tablatura…'}
+                {synthBusy ? t('Sintetizando pista con el motor nativo…') : t('Cargando tablatura…')}
               </div>
             )}
             <div className="tab-scroll" ref={scrollRef}>
@@ -1399,49 +1401,49 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             </div>
           </div>
 
-          <div className="card transport" aria-label="Controles de reproducción">
+          <div className="card transport" aria-label={t('Controles de reproducción')}>
             <span className="sr-only" role="status" aria-live="polite">
               {loading
-                ? 'Cargando tablatura'
+                ? t('Cargando tablatura')
                 : synthBusy
-                  ? 'Sintetizando pista'
+                  ? t('Sintetizando pista')
                   : countingIn
-                    ? 'Cuenta atrás'
+                    ? t('Cuenta atrás')
                     : playing
-                      ? 'Reproduciendo'
-                      : 'Detenido'}
+                      ? t('Reproduciendo')
+                      : t('Detenido')}
             </span>
             <div className="transport-row">
               <div className="transport-buttons">
-                <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>
+                <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label={t('Detener')}>■</button>
                 <button
                   type="button"
                   className="btn btn-primary btn-play"
                   disabled={loading || synthBusy}
                   onClick={togglePlay}
-                  aria-label={countingIn ? 'Cancelar cuenta atrás' : playing ? 'Pausar' : 'Reproducir'}
+                  aria-label={countingIn ? t('Cancelar cuenta atrás') : playing ? t('Pausar') : t('Reproducir')}
                 >
                   {countingIn ? '…' : playing ? '❚❚' : '▶'}
                 </button>
-                <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>Bucle</button>
+                <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>{t('Bucle')}</button>
               </div>
               <div className="seek-wrap">
                 <div className="time-row">
                   <strong>{formatMs(time)}</strong> / {formatMs(duration)}
-                  {alphaMode === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
-                  {alphaMode === 'tab-native' && <span className="source-tag">Tab · synth nativo</span>}
-                  {alphaMode === 'youtube' && <span className="source-tag">YouTube · sync tab</span>}
-                  {countingIn && <span className="source-tag countin-tag">Cuenta atrás…</span>}
+                  {alphaMode === 'stems' && <span className="source-tag">{t('Stems · motor nativo')}</span>}
+                  {alphaMode === 'tab-native' && <span className="source-tag">{t('Tab · synth nativo')}</span>}
+                  {alphaMode === 'youtube' && <span className="source-tag">{t('YouTube · sync tab')}</span>}
+                  {countingIn && <span className="source-tag countin-tag">{t('Cuenta atrás…')}</span>}
                 </div>
                 <div
                   className="progress-line seek-line"
                   role="slider"
                   tabIndex={0}
-                  aria-label="Posición de reproducción"
+                  aria-label={t('Posición de reproducción')}
                   aria-valuemin={0}
                   aria-valuemax={Math.round(duration)}
                   aria-valuenow={Math.round(time)}
-                  aria-valuetext={`${formatMs(time)} de ${formatMs(duration)}`}
+                  aria-valuetext={t('{time} de {total}', { time: formatMs(time), total: formatMs(duration) })}
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     if (rect.width > 0 && duration > 0) {
@@ -1479,7 +1481,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             </div>
             <div className="transport-row transport-row-2">
               <label className="speed-wrap">
-                Velocidad
+                {t('Velocidad')}
                 <input
                   type="range"
                   min="0.5"
@@ -1492,33 +1494,33 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               </label>
               <span className="hint">
                 {alphaMode === 'youtube'
-                  ? 'En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.'
+                  ? t('En fuente YouTube la velocidad usa el reproductor del vídeo (cambia el tono). El cursor, el bucle A–B, el metrónomo y el count-in siguen sincronizados.')
                   : nativeSpeedActive
-                    ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
-                    : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
+                    ? t('Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.')
+                    : t('Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.')}
               </span>
             </div>
-            <div className="practice-tools" role="group" aria-label="Herramientas de práctica">
+            <div className="practice-tools" role="group" aria-label={t('Herramientas de práctica')}>
               <div className="tool-group ab-group">
-                <span className="tool-label">Bucle A–B</span>
-                <button type="button" className="mini-tool" onClick={markA} disabled={loading || synthBusy} aria-label="Marcar punto A">A</button>
-                <button type="button" className="mini-tool" onClick={markB} disabled={!loopA || loading || synthBusy} aria-label="Marcar punto B">B</button>
-                <button type="button" className="mini-tool" onClick={clearLoopRange} disabled={!loopA && !loopB}>Limpiar</button>
+                <span className="tool-label">{t('Bucle A–B')}</span>
+                <button type="button" className="mini-tool" onClick={markA} disabled={loading || synthBusy} aria-label={t('Marcar punto A')}>A</button>
+                <button type="button" className="mini-tool" onClick={markB} disabled={!loopA || loading || synthBusy} aria-label={t('Marcar punto B')}>B</button>
+                <button type="button" className="mini-tool" onClick={clearLoopRange} disabled={!loopA && !loopB}>{t('Limpiar')}</button>
                 <span className="hint ab-readout">
                   {loopA ? `A ${formatMs(loopA.ms)}` : 'A —'} {loopB ? `· B ${formatMs(loopB.ms)}` : '· B —'}
                 </span>
               </div>
               <div className="tool-group">
-                <button type="button" className="mini-tool" aria-pressed={tools.metronome} onClick={toggleMetronome}>Metrónomo</button>
-                <button type="button" className="mini-tool" aria-pressed={tools.countIn} onClick={toggleCountIn} title="Un compás de clics antes de empezar a tocar">Count-in</button>
+                <button type="button" className="mini-tool" aria-pressed={tools.metronome} onClick={toggleMetronome}>{t('Metrónomo')}</button>
+                <button type="button" className="mini-tool" aria-pressed={tools.countIn} onClick={toggleCountIn} title={t('Un compás de clics antes de empezar a tocar')}>{t('Count-in')}</button>
               </div>
               <div className="tool-group trainer-group">
-                <button type="button" className="mini-tool" aria-pressed={tools.trainer.enabled} onClick={toggleTrainer}>Speed trainer</button>
+                <button type="button" className="mini-tool" aria-pressed={tools.trainer.enabled} onClick={toggleTrainer}>{t('Speed trainer')}</button>
                 <label className="mini-select">
-                  cada
+                  {t('cada')}
                   <select
                     value={tools.trainer.intervalSec}
-                    aria-label="Intervalo del speed trainer en segundos"
+                    aria-label={t('Intervalo del speed trainer en segundos')}
                     onChange={(e) => changeTrainer({ intervalSec: Number(e.target.value) })}
                   >
                     {[5, 10, 20, 30, 60].map((s) => <option key={s} value={s}>{s} s</option>)}
@@ -1528,7 +1530,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   +
                   <select
                     value={tools.trainer.step}
-                    aria-label="Incremento de velocidad"
+                    aria-label={t('Incremento de velocidad')}
                     onChange={(e) => changeTrainer({ step: Number(e.target.value) })}
                   >
                     <option value={0.05}>0.05×</option>
@@ -1536,10 +1538,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   </select>
                 </label>
                 <label className="mini-select">
-                  hasta
+                  {t('hasta')}
                   <select
                     value={tools.trainer.target}
-                    aria-label="Velocidad objetivo del speed trainer"
+                    aria-label={t('Velocidad objetivo del speed trainer')}
                     onChange={(e) => changeTrainer({ target: Number(e.target.value) })}
                   >
                     {[0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.25].map((v) => <option key={v} value={v}>{v.toFixed(2)}×</option>)}
@@ -1548,8 +1550,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 {tools.trainer.enabled && (
                   <span className="hint trainer-readout">
                     {speed >= tools.trainer.target - 0.001
-                      ? 'Objetivo alcanzado'
-                      : `Sube a ${Math.min(tools.trainer.target, Math.round((speed + tools.trainer.step) * 100) / 100).toFixed(2)}× cada ${tools.trainer.intervalSec} s`}
+                      ? t('Objetivo alcanzado')
+                      : t('Sube a {speed}× cada {sec} s', {
+                          speed: Math.min(tools.trainer.target, Math.round((speed + tools.trainer.step) * 100) / 100).toFixed(2),
+                          sec: tools.trainer.intervalSec,
+                        })}
                   </span>
                 )}
               </div>
@@ -1559,11 +1564,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           <section className="card youtube-card" aria-labelledby="yt-title">
             <div className="yt-head">
               <div>
-                <h2 id="yt-title">Vídeo de YouTube</h2>
-                <p className="hint">Opcional: sincroniza la tab con un vídeo de YouTube (iframe + cursor), sin descargar su audio.</p>
+                <h2 id="yt-title">{t('Vídeo de YouTube')}</h2>
+                <p className="hint">{t('Opcional: sincroniza la tab con un vídeo de YouTube (iframe + cursor), sin descargar su audio.')}</p>
               </div>
               {ytReady && (
-                <span className="chip chip-ok">{alphaMode === 'youtube' ? 'Fuente activa' : 'Vídeo listo'}</span>
+                <span className="chip chip-ok">{alphaMode === 'youtube' ? t('Fuente activa') : t('Vídeo listo')}</span>
               )}
             </div>
             <div className="yt-controls">
@@ -1571,8 +1576,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 className="text-input yt-url"
                 type="url"
                 value={ytUrl}
-                placeholder="https://www.youtube.com/watch?v=… o ID de 11 caracteres"
-                aria-label="Enlace o ID del vídeo de YouTube"
+                placeholder={t('https://www.youtube.com/watch?v=… o ID de 11 caracteres')}
+                aria-label={t('Enlace o ID del vídeo de YouTube')}
                 onChange={(e) => {
                   setYtUrl(e.target.value);
                   setYtError('');
@@ -1590,7 +1595,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                 disabled={ytLoading || !ytUrl.trim()}
                 onClick={() => void loadYouTubeVideo()}
               >
-                {ytLoading ? 'Cargando vídeo…' : ytId ? 'Cargar otro' : 'Cargar vídeo'}
+                {ytLoading ? t('Cargando vídeo…') : ytId ? t('Cargar otro') : t('Cargar vídeo')}
               </button>
               {ytReady && (
                 <button
@@ -1598,28 +1603,28 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   className={`btn btn-sm ${alphaMode === 'youtube' ? 'btn-secondary' : 'btn-primary'}`}
                   onClick={() => chooseSource(alphaMode === 'youtube' ? (stemsReady ? 'stems' : 'tab') : 'youtube')}
                 >
-                  {alphaMode === 'youtube' ? 'Salir de YouTube' : 'Usar vídeo como fuente'}
+                  {alphaMode === 'youtube' ? t('Salir de YouTube') : t('Usar vídeo como fuente')}
                 </button>
               )}
             </div>
-            {ytError && <p className="banner-error yt-error" role="alert">{ytError}</p>}
+            {ytError && <p className="banner-error yt-error" role="alert">{t(ytError)}</p>}
             <div className="yt-stage" hidden={!ytId && !ytLoading}>
               <div ref={ytMountRef} className="yt-player" />
             </div>
             {ytReady && (
               <p className="hint">
                 {alphaMode === 'youtube'
-                  ? `Sincronizado con la tab · duración del vídeo ${formatMs(ytDurationMs)} · controles en el transporte.`
-                  : `Vídeo cargado (${formatMs(ytDurationMs)}). Pulsa «Usar vídeo como fuente» para controlar la reproducción desde el transporte y sincronizar el cursor.`}
+                  ? t('Sincronizado con la tab · duración del vídeo {dur} · controles en el transporte.', { dur: formatMs(ytDurationMs) })
+                  : t('Vídeo cargado ({dur}). Pulsa «Usar vídeo como fuente» para controlar la reproducción desde el transporte y sincronizar el cursor.', { dur: formatMs(ytDurationMs) })}
               </p>
             )}
           </section>
         </div>
 
-        <aside className="card stems-panel" aria-label="Audio y stems de la canción">
+        <aside className="card stems-panel" aria-label={t('Audio y stems de la canción')}>
           <div className="stems-head">
-            <h2>Canción y stems</h2>
-            {stemsReady && <span className="dot-on" aria-label="Stems listos" />}
+            <h2>{t('Canción y stems')}</h2>
+            {stemsReady && <span className="dot-on" aria-label={t('Stems listos')} />}
           </div>
 
           <input
@@ -1633,59 +1638,59 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           {!audio ? (
             <div className="stems-empty">
               <p className="hint">
-                Añade el audio original de la canción (MP3, FLAC, WAV, OGG, M4A) para separarlo en pistas y tocar encima sin la guitarra original.
+                {t('Añade el audio original de la canción (MP3, FLAC, WAV, OGG, M4A) para separarlo en pistas y tocar encima sin la guitarra original.')}
               </p>
               <button type="button" className="btn btn-primary btn-sm" disabled={audioBusy} onClick={() => audioInputRef.current?.click()}>
-                {audioBusy ? 'Procesando audio…' : '+ Añadir audio'}
+                {audioBusy ? t('Procesando audio…') : t('+ Añadir audio')}
               </button>
-              <p className="hint">El audio se guarda solo en este equipo; nada se sube a internet.</p>
+              <p className="hint">{t('El audio se guarda solo en este equipo; nada se sube a internet.')}</p>
             </div>
           ) : (
             <>
               <div className="audio-file">
                 <div className="audio-file-meta">
                   <strong title={audio.fileName}>{audio.fileName}</strong>
-                  <small>{formatMs(audio.durationMs)} · {(audio.sampleRate / 1000).toFixed(1)} kHz · WAV de trabajo estéreo</small>
+                  <small>{t('{dur} · {rate} kHz · WAV de trabajo estéreo', { dur: formatMs(audio.durationMs), rate: (audio.sampleRate / 1000).toFixed(1) })}</small>
                 </div>
                 <div className="audio-file-actions">
                   <button type="button" className="btn btn-ghost btn-sm" disabled={audioBusy || stems.status === 'processing'} onClick={() => audioInputRef.current?.click()}>
-                    Cambiar
+                    {t('Cambiar')}
                   </button>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={audioBusy || stems.status === 'processing'} onClick={() => void handleRemoveAudio()}>
-                    Quitar
+                    {t('Quitar')}
                   </button>
                 </div>
               </div>
 
               {stems.status === 'processing' && (
-                <section className="stem-progress" aria-label="Progreso de separación">
+                <section className="stem-progress" aria-label={t('Progreso de separación')}>
                   <p className="stem-stage">
-                    <strong>{stems.stage || 'Separando pistas…'}</strong>
+                    <strong>{t(stems.stage || 'Separando pistas…')}</strong>
                     <span>{Math.round(stems.pct)} %</span>
                   </p>
-                  <progress max={100} value={stems.pct} aria-label="Progreso de separación de stems" />
+                  <progress max={100} value={stems.pct} aria-label={t('Progreso de separación de stems')} />
                   <div className="stem-progress-foot">
-                    <span className="hint">Lleva {elapsedSec} s · modelo {formatModelName(stems.modelId ?? model)}</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void cancelSeparation()}>Cancelar</button>
+                    <span className="hint">{t('Lleva {sec} s · modelo {model}', { sec: elapsedSec, model: t(formatModelName(stems.modelId ?? model)) })}</span>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void cancelSeparation()}>{t('Cancelar')}</button>
                   </div>
                 </section>
               )}
 
               {stems.status === 'error' && (
                 <div className="stem-error" role="alert">
-                  <strong>No se pudo separar</strong>
-                  <p>{stems.error || 'Error desconocido del worker.'}</p>
+                  <strong>{t('No se pudo separar')}</strong>
+                  <p>{t(stems.error || 'Error desconocido del worker.')}</p>
                 </div>
               )}
 
               {stemsReady && (
-                <section className="stems-mixer" aria-label="Mezcla de stems">
+                <section className="stems-mixer" aria-label={t('Mezcla de stems')}>
                   <p className="stem-ready-line">
-                    <span className="dot-on" aria-hidden="true" /> Separado en este equipo · {formatModelName(stems.modelId ?? model)}
+                    <span className="dot-on" aria-hidden="true" /> {t('Separado en este equipo · {model}', { model: t(formatModelName(stems.modelId ?? model)) })}
                   </p>
 
-                  <div className="source-switch" role="group" aria-label="Fuente de sonido">
-                    <span className="tool-label">Fuente</span>
+                  <div className="source-switch" role="group" aria-label={t('Fuente de sonido')}>
+                    <span className="tool-label">{t('Fuente')}</span>
                     <div className="segmented">
                       <button
                         type="button"
@@ -1693,50 +1698,50 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                         disabled={!stemsInfo}
                         onClick={() => chooseSource('stems')}
                       >
-                        Stems
+                        {t('Stems')}
                       </button>
                       <button type="button" aria-pressed={effectiveSource === 'tab'} onClick={() => chooseSource('tab')}>
-                        Tab (MIDI)
+                        {t('Tab (MIDI)')}
                       </button>
                     </div>
                   </div>
 
-                  {loadingStems && <p className="hint">Cargando stems en el motor…</p>}
+                  {loadingStems && <p className="hint">{t('Cargando stems en el motor…')}</p>}
 
                   {stemsInfo && (
                     <>
-                      <div className="mix-presets" role="group" aria-label="Modos rápidos de mezcla">
+                      <div className="mix-presets" role="group" aria-label={t('Modos rápidos de mezcla')}>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
                           aria-pressed={guitarMuted}
                           disabled={!hasGuitarStem}
-                          title={hasGuitarStem ? 'Silencia la guitarra original para tocar tú' : 'El modelo rápido no separa la guitarra; usa Equilibrado'}
+                          title={hasGuitarStem ? t('Silencia la guitarra original para tocar tú') : t('El modelo rápido no separa la guitarra; usa Equilibrado')}
                           onClick={() => setPreset('no-guitar')}
                         >
-                          Sin guitarra
+                          {t('Sin guitarra')}
                         </button>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
                           aria-pressed={guitarOnly}
                           disabled={!hasGuitarStem}
-                          title={hasGuitarStem ? 'Aísla la guitarra original para estudiarla' : 'El modelo rápido no separa la guitarra; usa Equilibrado'}
+                          title={hasGuitarStem ? t('Aísla la guitarra original para estudiarla') : t('El modelo rápido no separa la guitarra; usa Equilibrado')}
                           onClick={() => setPreset('guitar-only')}
                         >
-                          Solo guitarra
+                          {t('Solo guitarra')}
                         </button>
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreset('all')}>
-                          Todo
+                          {t('Todo')}
                         </button>
                       </div>
                       {!hasGuitarStem && (
-                        <p className="hint">Este modelo junta la guitarra en «Otros». Usa Equilibrado para poder silenciarla por separado.</p>
+                        <p className="hint">{t('Este modelo junta la guitarra en «Otros». Usa Equilibrado para poder silenciarla por separado.')}</p>
                       )}
 
                       <ul className="stem-rows">
                         {stemKinds.map((kind) => {
-                          const label = stemLabel(kind);
+                          const label = t(stemLabel(kind));
                           const item = mix[kind] ?? { gain: 1, muted: false, solo: false };
                           const audible = anySolo ? item.solo : !item.muted;
                           return (
@@ -1747,7 +1752,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                                   <button
                                     type="button"
                                     className="mini-btn"
-                                    aria-label={`Silenciar ${label}`}
+                                    aria-label={t('Silenciar {label}', { label })}
                                     aria-pressed={item.muted}
                                     onClick={() => changeStem(kind, { muted: !item.muted })}
                                   >
@@ -1756,7 +1761,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                                   <button
                                     type="button"
                                     className="mini-btn"
-                                    aria-label={`Solo ${label}`}
+                                    aria-label={t('Solo {label}', { label })}
                                     aria-pressed={item.solo}
                                     onClick={() => changeStem(kind, { solo: !item.solo })}
                                   >
@@ -1770,11 +1775,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                                 max="1"
                                 step="0.01"
                                 value={item.gain}
-                                aria-label={`Volumen de ${label}`}
+                                aria-label={t('Volumen de {label}', { label })}
                                 onChange={(e) => changeStem(kind, { gain: Number(e.target.value) })}
                               />
                               {kind === 'guitar' && !audible && (
-                                <span className="stem-note">Fuera — suena tu guitarra</span>
+                                <span className="stem-note">{t('Fuera — suena tu guitarra')}</span>
                               )}
                             </li>
                           );
@@ -1784,16 +1789,16 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                       <div className="stems-foot">
                         <span className="hint">
                           {effectiveSource === 'stems'
-                            ? 'Pulsa ▶ para escuchar. El motor de audio se inicia solo si estaba detenido.'
-                            : 'Fuente Tab (MIDI): se sintetiza el tab con SoundFont.'}
+                            ? t('Pulsa ▶ para escuchar. El motor de audio se inicia solo si estaba detenido.')
+                            : t('Fuente Tab (MIDI): se sintetiza el tab con SoundFont.')}
                         </span>
-                        <div className="export-row" aria-label="Exportar backing">
-                          <label className="tool-label" htmlFor="export-format">Exportar backing</label>
+                        <div className="export-row" aria-label={t('Exportar backing')}>
+                          <label className="tool-label" htmlFor="export-format">{t('Exportar backing')}</label>
                           <select
                             id="export-format"
                             className="select select-sm"
                             value={exportFormat}
-                            aria-label="Formato de exportación"
+                            aria-label={t('Formato de exportación')}
                             onChange={(e) => setExportFormat(e.target.value as 'wav' | 'flac' | 'mp3')}
                           >
                             <option value="wav">WAV</option>
@@ -1804,15 +1809,15 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                             type="button"
                             className="btn btn-secondary btn-sm"
                             disabled={exportBusy}
-                            title="Aplica la mezcla actual (M/S/volumen)"
+                            title={t('Aplica la mezcla actual (M/S/volumen)')}
                             onClick={() => void handleExportBacking()}
                           >
-                            {exportBusy ? 'Exportando…' : 'Exportar'}
+                            {exportBusy ? t('Exportando…') : t('Exportar')}
                           </button>
                         </div>
-                        <span className="hint">La exportación aplica la mezcla actual (M/S/volumen); WAV/FLAC/MP3 se codifican en este equipo.</span>
+                        <span className="hint">{t('La exportación aplica la mezcla actual (M/S/volumen); WAV/FLAC/MP3 se codifican en este equipo.')}</span>
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleClearStems()}>
-                          Borrar stems
+                          {t('Borrar stems')}
                         </button>
                       </div>
                     </>
@@ -1821,24 +1826,24 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               )}
 
               {stems.status !== 'processing' && stems.status !== 'ready' && (
-                <section className="stem-setup" aria-label="Separar pistas">
-                  {stems.status === 'cancelled' && <p className="hint">Separación cancelada.</p>}
+                <section className="stem-setup" aria-label={t('Separar pistas')}>
+                  {stems.status === 'cancelled' && <p className="hint">{t('Separación cancelada.')}</p>}
                   <label className="field">
-                    <span>Modelo de separación</span>
+                    <span>{t('Modelo de separación')}</span>
                     <select className="select" value={model} onChange={(e) => setModel(e.target.value)} disabled={audioBusy}>
                       {STEM_MODELS.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
+                        <option key={m.id} value={m.id}>{t(m.name)}</option>
                       ))}
                     </select>
                   </label>
-                  <p className="hint">{modelDef.description}</p>
+                  <p className="hint">{t(modelDef.description)}</p>
                   <button type="button" className="btn btn-primary btn-sm" disabled={audioBusy} onClick={() => void startSeparation()}>
-                    {stems.status === 'error' ? 'Reintentar separación' : 'Separar pistas'}
+                    {stems.status === 'error' ? t('Reintentar separación') : t('Separar pistas')}
                   </button>
                   <p className="hint">
-                    La primera vez se descarga el modelo (necesita internet). La inferencia corre en este equipo y usa CUDA si está disponible.
+                    {t('La primera vez se descarga el modelo (necesita internet). La inferencia corre en este equipo y usa CUDA si está disponible.')}
                   </p>
-                  <p className="hint license-note">{modelDef.license}</p>
+                  <p className="hint license-note">{t(modelDef.license)}</p>
                 </section>
               )}
             </>

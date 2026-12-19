@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useModalFocus } from '../lib/useModalFocus';
+import { useI18n } from '../lib/i18n';
 import {
   EFFECT_DEFS,
   PEDAL_THEMES,
@@ -25,6 +26,7 @@ interface Props {
 /** Modal de pedalboard rápido para ajustar el rig sin salir de Práctica.
  *  Comparte el rig con la vista Guitarra a través de localStorage (`mgh.rig.v1`). */
 export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
+  const { t } = useI18n();
   const initial = useMemo(() => loadStoredRig(), []);
   const userPresets = useMemo(() => loadUserPresets(), []);
   const presetOptions = useMemo(() => allPresetOptions(userPresets), [userPresets]);
@@ -53,19 +55,19 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
     setNodes(next);
     setPresetName(name);
     setSelectedId(next[0]?.id ?? null);
-    const t = themeForAnyPreset(name, userPresets);
-    if (t) setTheme(t);
-    api.setFxChain(toFxSpecs(next)).catch((err) => onNotify(`No se pudo aplicar el preset: ${String(err)}`));
+    const presetTheme = themeForAnyPreset(name, userPresets);
+    if (presetTheme) setTheme(presetTheme);
+    api.setFxChain(toFxSpecs(next)).catch((err) => onNotify(t('No se pudo aplicar el preset: {err}', { err: String(err) })));
   }
 
   function toggleBypass(node: RigNode, enabled: boolean) {
     setNodes((prev) => prev.map((n) => (n.id === node.id ? { ...n, enabled } : n)));
-    api.setFxBypass(node.id, enabled).catch((err) => onNotify(`No se pudo cambiar el bypass: ${String(err)}`));
+    api.setFxBypass(node.id, enabled).catch((err) => onNotify(t('No se pudo cambiar el bypass: {err}', { err: String(err) })));
   }
 
   function changeParam(nodeId: string, key: string, value: number) {
     setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, params: { ...n.params, [key]: value } } : n)));
-    api.setFxParam(nodeId, key, value).catch((err) => onNotify(`No se pudo aplicar el parámetro: ${String(err)}`));
+    api.setFxParam(nodeId, key, value).catch((err) => onNotify(t('No se pudo aplicar el parámetro: {err}', { err: String(err) })));
   }
 
   const selectedDef = selected ? EFFECT_DEFS[selected.type] : null;
@@ -83,40 +85,40 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
       >
         <header className="quick-rig-head">
           <div>
-            <span className="eyebrow">Rig rápido</span>
-            <h2 id="quick-rig-title">Pedalboard</h2>
+            <span className="eyebrow">{t('Rig rápido')}</span>
+            <h2 id="quick-rig-title">{t('Pedalboard')}</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar pedalboard rápido">
-            ✕ Cerrar
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label={t('Cerrar pedalboard rápido')}>
+            ✕ {t('Cerrar')}
           </button>
         </header>
 
         <div className="quick-rig-tools">
           <label className="field field-inline">
-            <span className="tool-label">Preset</span>
+            <span className="tool-label">{t('Preset')}</span>
             <select className="select select-sm" value={presetOptions.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
-              {!presetOptions.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
-              <optgroup label="Fábrica">
-                {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+              {!presetOptions.some((p) => p.name === presetName) && <option value="">{t('Personalizado')}</option>}
+              <optgroup label={t('Fábrica')}>
+                {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{t(p.name)}</option>)}
               </optgroup>
               {presetOptions.some((p) => !p.factory) && (
-                <optgroup label="Mis presets">
-                  {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                <optgroup label={t('Mis presets')}>
+                  {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{t(p.name)}</option>)}
                 </optgroup>
               )}
             </select>
           </label>
           <label className="field field-inline">
-            <span className="tool-label">Tema</span>
+            <span className="tool-label">{t('Tema')}</span>
             <select className="select select-sm" value={theme} onChange={(e) => setTheme(e.target.value as PedalThemeId)}>
-              {PEDAL_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {PEDAL_THEMES.map((th) => <option key={th.id} value={th.id}>{th.name}</option>)}
             </select>
           </label>
         </div>
 
         <div className="quick-rig-body">
-          <div className="quick-rig-chain" role="list" aria-label="Pedales del rig">
-            {nodes.length === 0 && <p className="hint">La cadena está vacía.</p>}
+          <div className="quick-rig-chain" role="list" aria-label={t('Pedales del rig')}>
+            {nodes.length === 0 && <p className="hint">{t('La cadena está vacía.')}</p>}
             {nodes.map((node, i) => {
               const def = EFFECT_DEFS[node.type];
               const isSel = selected?.id === node.id;
@@ -124,10 +126,10 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
                 <div key={node.id} role="listitem" className={`qr-pedal ${node.enabled ? '' : 'is-bypassed'} ${isSel ? 'is-selected' : ''}`}>
                   <button type="button" className="qr-pedal-select" aria-pressed={isSel} onClick={() => setSelectedId(node.id)}>
                     <span className="qr-pos">{i + 1}</span>
-                    <span className="qr-name">{def.name}</span>
+                    <span className="qr-name">{t(def.name)}</span>
                   </button>
-                  <label className="switch" title={node.enabled ? 'Activo' : 'En bypass'}>
-                    <input type="checkbox" role="switch" checked={node.enabled} aria-label={`Activar ${def.name}`} onChange={(e) => toggleBypass(node, e.target.checked)} />
+                  <label className="switch" title={node.enabled ? t('Activo') : t('En bypass')}>
+                    <input type="checkbox" role="switch" checked={node.enabled} aria-label={t('Activar {name}', { name: t(def.name) })} onChange={(e) => toggleBypass(node, e.target.checked)} />
                     <span className="switch-track" aria-hidden="true" />
                   </label>
                 </div>
@@ -139,15 +141,15 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
             {selected && selectedDef ? (
               <>
                 <div className="qr-param-head">
-                  <h3>{selectedDef.name}</h3>
-                  <span className="chip chip-accent">{selectedDef.category}</span>
+                  <h3>{t(selectedDef.name)}</h3>
+                  <span className="chip chip-accent">{t(selectedDef.category)}</span>
                 </div>
-                <p className="hint">{selectedDef.desc}</p>
+                <p className="hint">{t(selectedDef.desc)}</p>
                 {selectedDef.params.map((param) => {
                   const value = selected.params[param.key] ?? param.default;
                   return (
                     <label key={param.key} className="slider-field">
-                      <span className="slider-top"><span>{param.label}</span><output>{formatParam(value, param)}</output></span>
+                      <span className="slider-top"><span>{t(param.label)}</span><output>{formatParam(value, param)}</output></span>
                       <input
                         type="range"
                         min={param.min}
@@ -160,17 +162,17 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
                   );
                 })}
                 {(selected.type === 'nam' || selected.type === 'ir') && (
-                  <p className="hint">Los modelos .nam / IR se cargan desde la vista Guitarra.</p>
+                  <p className="hint">{t('Los modelos .nam / IR se cargan desde la vista Guitarra.')}</p>
                 )}
               </>
             ) : (
-              <p className="hint">Selecciona un pedal para ajustar sus parámetros.</p>
+              <p className="hint">{t('Selecciona un pedal para ajustar sus parámetros.')}</p>
             )}
           </div>
         </div>
 
         <footer className="quick-rig-foot">
-          <span className="hint">Los cambios se guardan y se aplican al motor al instante; la vista Guitarra los conserva.</span>
+          <span className="hint">{t('Los cambios se guardan y se aplican al motor al instante; la vista Guitarra los conserva.')}</span>
           <div className="rig-actions">
             <button
               type="button"
@@ -180,7 +182,7 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
                 onOpenRig();
               }}
             >
-              Abrir pedalboard completo →
+              {t('Abrir pedalboard completo →')}
             </button>
           </div>
         </footer>

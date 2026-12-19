@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
-import { catalogInstruments, difficultyLabel, formatMs, instrumentLabel, normalizeText, tuningName } from '../lib/format';
+import { catalogInstruments, difficultyLabel, instrumentLabel, normalizeText, tuningName } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 import type { CatalogSong, Instrument, Song } from '../types';
 
 interface Props {
@@ -24,6 +25,7 @@ const DIFFICULTIES: { value: string; label: string }[] = [
 ];
 
 export default function SearchView({ songs, onPractice, onNotify }: Props) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [inst, setInst] = useState('all');
   const [difficulty, setDifficulty] = useState('');
@@ -64,7 +66,7 @@ export default function SearchView({ songs, onPractice, onNotify }: Props) {
     try {
       await api.openExternal(url);
     } catch (err) {
-      onNotify(`No se pudo abrir el navegador: ${String(err)}`);
+      onNotify(t('No se pudo abrir el navegador: {err}', { err: String(err) }));
     }
   }
 
@@ -72,9 +74,9 @@ export default function SearchView({ songs, onPractice, onNotify }: Props) {
     <div className="view-inner">
       <header className="view-head">
         <div>
-          <span className="eyebrow">Explorar</span>
-          <h1>Buscar tabs</h1>
-          <p className="subtitle">Encuentra canciones en tu biblioteca y en el catálogo público de Songsterr. El catálogo sirve para descubrir y abrir la ficha en Songsterr; para practicar dentro de la app, importa el archivo o usa tu biblioteca.</p>
+          <span className="eyebrow">{t('Explorar')}</span>
+          <h1>{t('Buscar tabs')}</h1>
+          <p className="subtitle">{t('Encuentra canciones en tu biblioteca y en el catálogo público de Songsterr. El catálogo sirve para descubrir y abrir la ficha en Songsterr; para practicar dentro de la app, importa el archivo o usa tu biblioteca.')}</p>
         </div>
       </header>
 
@@ -83,51 +85,51 @@ export default function SearchView({ songs, onPractice, onNotify }: Props) {
           <input
             type="search"
             className="input search-input"
-            placeholder="Busca por canción o artista…"
+            placeholder={t('Busca por canción o artista…')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="Buscar canciones o artistas"
+            aria-label={t('Buscar canciones o artistas')}
           />
-          <button type="submit" className="btn btn-primary" disabled={searching || !query.trim()}>{searching ? 'Buscando…' : 'Buscar'}</button>
+          <button type="submit" className="btn btn-primary" disabled={searching || !query.trim()}>{searching ? t('Buscando…') : t('Buscar')}</button>
         </div>
         <div className="filter-row">
-          <div className="segmented" role="group" aria-label="Instrumento">
+          <div className="segmented" role="group" aria-label={t('Instrumento')}>
             {INSTRUMENTS.map((i) => (
-              <button key={i.value} type="button" aria-pressed={inst === i.value} onClick={() => setInst(i.value)}>{i.label}</button>
+              <button key={i.value} type="button" aria-pressed={inst === i.value} onClick={() => setInst(i.value)}>{t(i.label)}</button>
             ))}
           </div>
-          <select className="select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} aria-label="Dificultad">
-            {DIFFICULTIES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+          <select className="select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} aria-label={t('Dificultad')}>
+            {DIFFICULTIES.map((d) => <option key={d.value} value={d.value}>{t(d.label)}</option>)}
           </select>
         </div>
       </form>
 
       {searched && (
         <section className="results-section" aria-live="polite">
-          <h2 className="section-h">Tu biblioteca</h2>
+          <h2 className="section-h">{t('Tu biblioteca')}</h2>
           {localMatches.length === 0 ? (
-            <p className="hint">Sin coincidencias locales para «{query}».</p>
+            <p className="hint">{t('Sin coincidencias locales para «{query}».', { query })}</p>
           ) : (
             <ul className="result-list">
               {localMatches.map((song) => (
                 <li key={song.id} className="card result-row">
                   <div className="result-main">
                     <strong>{song.title}</strong>
-                    <span className="muted">{song.artist || 'Artista desconocido'}</span>
-                    <div className="chips">{song.tracks.map((t) => <span key={t.id} className="chip">{instrumentLabel(t.instrument)}</span>)}</div>
+                    <span className="muted">{song.artist || t('Artista desconocido')}</span>
+                    <div className="chips">{song.tracks.map((tr) => <span key={tr.id} className="chip">{t(instrumentLabel(tr.instrument))}</span>)}</div>
                   </div>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>Practicar</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>{t('Practicar')}</button>
                 </li>
               ))}
             </ul>
           )}
 
-          <h2 className="section-h">Catálogo Songsterr</h2>
-          {error && <div className="banner-error" role="alert">{error}</div>}
+          <h2 className="section-h">{t('Catálogo Songsterr')}</h2>
+          {error && <div className="banner-error" role="alert">{t(error)}</div>}
           {searching ? (
-            <p className="hint">Consultando el catálogo…</p>
+            <p className="hint">{t('Consultando el catálogo…')}</p>
           ) : results.length === 0 && !error ? (
-            <p className="hint">Sin resultados en el catálogo.</p>
+            <p className="hint">{t('Sin resultados en el catálogo.')}</p>
           ) : (
             <ul className="result-list">
               {results.map((song) => (
@@ -136,12 +138,12 @@ export default function SearchView({ songs, onPractice, onNotify }: Props) {
                     <strong>{song.title}</strong>
                     <span className="muted">{song.artist}</span>
                     <div className="chips">
-                      {catalogInstruments(song).map((i: string) => <span key={i} className="chip">{instrumentLabel(i as Instrument)}</span>)}
-                      {tuningName(song.tuning) && <span className="chip">Afinación {tuningName(song.tuning)}</span>}
-                      <span className="chip">Dificultad {difficultyLabel(song.difficulty)}</span>
+                      {catalogInstruments(song).map((i: string) => <span key={i} className="chip">{t(instrumentLabel(i as Instrument))}</span>)}
+                      {tuningName(song.tuning) && <span className="chip">{t('Afinación {tuning}', { tuning: tuningName(song.tuning) ?? '' })}</span>}
+                      <span className="chip">{t('Dificultad {difficulty}', { difficulty: difficultyLabel(song.difficulty) })}</span>
                     </div>
                   </div>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openExternal(song.url)}>Ver en Songsterr ↗</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openExternal(song.url)}>{t('Ver en Songsterr ↗')}</button>
                 </li>
               ))}
             </ul>
