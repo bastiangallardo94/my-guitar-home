@@ -16,6 +16,8 @@ export interface Song {
   tabFormat: string;
   tracks: TrackInfo[];
   createdAt: number;
+  hasAudio: boolean;
+  hasStems: boolean;
 }
 
 export interface ImportTrack {
@@ -83,4 +85,34 @@ export interface EngineInfo {
 export interface Levels {
   input: number;
   output: number;
+}
+
+export interface AudioInfo {
+  fileName: string;
+  durationMs: number;
+  sampleRate: number;
+  channels: number;
+}
+
+export interface StemInfo {
+  kind: string;
+  fileName: string;
+}
+
+export interface StemJobStatus {
+  status: 'none' | 'processing' | 'ready' | 'error' | 'cancelled' | string;
+  pct: number;
+  stage: string;
+  error?: string | null;
+  modelId?: string | null;
+  stems: StemInfo[];
+}
+
+export interface PlayerInfo {
+  loaded: boolean;
+  playing: boolean;
+  positionMs: number;
+  durationMs: number;
+  sampleRate: number;
+  stems: string[];
 }

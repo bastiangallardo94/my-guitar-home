@@ -3,14 +3,17 @@
 //! asignaciones dentro de los callbacks: ring buffers SPSC (`rtrb`) y
 //! parámetros en atómicos.
 
+mod player;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, StreamConfig, SupportedStreamConfig};
 pub use mgh_dsp::FxNodeSpec;
 use mgh_dsp::{EffectKind, FxChain, PreparedNode};
+use player::{load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls, StemSet};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -43,6 +46,17 @@ pub struct EngineInfo {
 pub struct Levels {
     pub input: f32,
     pub output: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerInfo {
+    pub loaded: bool,
+    pub playing: bool,
+    pub position_ms: f64,
+    pub duration_ms: f64,
+    pub sample_rate: u32,
+    pub stems: Vec<String>,
 }
 
 struct NodeHandles {
@@ -125,6 +139,12 @@ pub struct AudioEngine {
     old_rx: Mutex<Option<Consumer<FxChain>>>,
     info: Mutex<EngineInfo>,
     store: Mutex<FxStore>,
+    player_set: Mutex<Option<Arc<StemSet>>>,
+    player_cmd_tx: Mutex<Option<Producer<PlayerCommand>>>,
+    player_recycle_rx: Mutex<Option<Consumer<Option<Arc<StemSet>>>>>,
+    stem_controls: Arc<StemControls>,
+    player_pos_ms: Arc<AtomicU64>,
+    player_playing: Arc<AtomicBool>,
 }
 
 impl Default for AudioEngine {
@@ -243,6 +263,15 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
     )
 }
 
+struct OutputPlayer {
+    runtime: PlayerRuntime,
+    cmd_rx: Consumer<PlayerCommand>,
+    recycle_tx: Producer<Option<Arc<StemSet>>>,
+    controls: Arc<StemControls>,
+    playing: Arc<AtomicBool>,
+    pos_ms: Arc<AtomicU64>,
+}
+
 fn build_output_stream<T: OutSample + cpal::SizedSample>(
     device: &Device,
     config: &StreamConfig,
@@ -250,6 +279,7 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
     mut chain: FxChain,
     mut chain_rx: Consumer<FxChain>,
     mut old_tx: Producer<FxChain>,
+    mut player: OutputPlayer,
     meter: Arc<AtomicU32>,
     gain: Arc<AtomicU32>,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
@@ -258,24 +288,44 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
     device.build_output_stream(
         config,
         move |data: &mut [T], _| {
-            // Intercambio de cadena sin locks: la cadena vieja vuelve al hilo de control.
+            // Intercambio de cadena y comandos del reproductor sin locks.
             while let Ok(new_chain) = chain_rx.pop() {
                 let old = std::mem::replace(&mut chain, new_chain);
                 if let Err(err) = old_tx.push(old) {
                     drop(err);
                 }
             }
+            while let Ok(cmd) = player.cmd_rx.pop() {
+                player.runtime.handle_command(cmd, &mut player.recycle_tx);
+            }
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
             let mut peak = 0f32;
             for frame in data.chunks_mut(channels) {
                 let input = consumer.pop().unwrap_or(0.0);
                 let processed = chain.process(input);
-                let out = (processed * g).clamp(-1.0, 1.0);
-                peak = peak.max(out.abs());
-                for sample in frame.iter_mut() {
-                    *sample = T::from_f32(out);
+                let (song_l, song_r) = player.runtime.next_frame(&player.controls);
+                let left = ((processed + song_l) * g).clamp(-1.0, 1.0);
+                let right = ((processed + song_r) * g).clamp(-1.0, 1.0);
+                peak = peak.max(left.abs()).max(right.abs());
+                match channels {
+                    1 => {
+                        frame[0] = T::from_f32((left + right) * 0.5);
+                    }
+                    _ => {
+                        frame[0] = T::from_f32(left);
+                        frame[1] = T::from_f32(right);
+                        for sample in frame.iter_mut().skip(2) {
+                            *sample = T::from_f32(0.0);
+                        }
+                    }
                 }
             }
+            player
+                .playing
+                .store(player.runtime.is_playing(), Ordering::Relaxed);
+            player
+                .pos_ms
+                .store(player.runtime.position_ms().to_bits(), Ordering::Relaxed);
             meter.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         },
         move |_err| {
@@ -319,6 +369,12 @@ impl AudioEngine {
             old_rx: Mutex::new(None),
             info: Mutex::new(EngineInfo::default()),
             store: Mutex::new(FxStore::default()),
+            player_set: Mutex::new(None),
+            player_cmd_tx: Mutex::new(None),
+            player_recycle_rx: Mutex::new(None),
+            stem_controls: Arc::new(StemControls::default()),
+            player_pos_ms: Arc::new(AtomicU64::new(0f64.to_bits())),
+            player_playing: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -380,6 +436,125 @@ impl AudioEngine {
         self.gain_out.store(og.to_bits(), Ordering::Relaxed);
     }
 
+    fn drain_player_recycle(&self) {
+        if let Ok(mut guard) = self.player_recycle_rx.lock() {
+            if let Some(rx) = guard.as_mut() {
+                while rx.pop().is_ok() {}
+            }
+        }
+    }
+
+    fn send_player_command(&self, cmd: PlayerCommand) {
+        self.drain_player_recycle();
+        if let Ok(mut guard) = self.player_cmd_tx.lock() {
+            if let Some(tx) = guard.as_mut() {
+                if let Err(err) = tx.push(cmd) {
+                    eprintln!("[audio] no se pudo enviar el comando del reproductor: {err:?}");
+                }
+            }
+        }
+    }
+
+    pub fn load_stems(&self, files: &[(String, PathBuf)]) -> Result<PlayerInfo, String> {
+        let set = load_stem_set(files)?;
+        let set = Some(set);
+        if let Ok(mut guard) = self.player_set.lock() {
+            *guard = set.clone();
+        }
+        self.player_playing.store(false, Ordering::Relaxed);
+        self.player_pos_ms.store(0f64.to_bits(), Ordering::Relaxed);
+        self.send_player_command(PlayerCommand::SetStems(set));
+        self.drain_player_recycle();
+        Ok(self.player_info())
+    }
+
+    pub fn clear_stems(&self) {
+        if let Ok(mut guard) = self.player_set.lock() {
+            *guard = None;
+        }
+        self.player_playing.store(false, Ordering::Relaxed);
+        self.player_pos_ms.store(0f64.to_bits(), Ordering::Relaxed);
+        self.send_player_command(PlayerCommand::SetStems(None));
+        self.drain_player_recycle();
+    }
+
+    pub fn player_info(&self) -> PlayerInfo {
+        self.drain_player_recycle();
+        let (loaded, stems, duration_ms, sample_rate) = match self.player_set.lock() {
+            Ok(guard) => match guard.as_ref() {
+                Some(set) => (
+                    true,
+                    set.stems.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+                    set.duration_ms,
+                    set.sample_rate,
+                ),
+                None => (false, Vec::new(), 0.0, 0),
+            },
+            Err(_) => (false, Vec::new(), 0.0, 0),
+        };
+        let running = self.info.lock().map(|i| i.running).unwrap_or(false);
+        PlayerInfo {
+            loaded,
+            playing: running && self.player_playing.load(Ordering::Relaxed),
+            position_ms: f64::from_bits(self.player_pos_ms.load(Ordering::Relaxed)),
+            duration_ms,
+            sample_rate,
+            stems,
+        }
+    }
+
+    fn require_player_running(&self) -> Result<(), String> {
+        let loaded = self.player_set.lock().map(|g| g.is_some()).unwrap_or(false);
+        if !loaded {
+            return Err("No hay stems cargados. Separa una canción primero.".into());
+        }
+        let running = self.info.lock().map(|i| i.running).unwrap_or(false);
+        if !running {
+            return Err(
+                "El motor de audio está detenido. Inicia el audio antes de reproducir.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn play_stems(&self) -> Result<(), String> {
+        self.require_player_running()?;
+        self.send_player_command(PlayerCommand::Play);
+        Ok(())
+    }
+
+    pub fn pause_stems(&self) {
+        self.send_player_command(PlayerCommand::Pause);
+    }
+
+    pub fn stop_stems(&self) {
+        self.send_player_command(PlayerCommand::Stop);
+    }
+
+    pub fn seek_stems(&self, ms: f64) {
+        if ms.is_finite() {
+            self.send_player_command(PlayerCommand::Seek(ms.max(0.0)));
+        }
+    }
+
+    pub fn set_stem_gain(&self, kind: &str, gain: f32) -> Result<(), String> {
+        let slot = stem_kind_index(kind).ok_or_else(|| format!("Stem desconocido: {kind}"))?;
+        self.stem_controls.set_gain(slot, gain);
+        Ok(())
+    }
+
+    pub fn set_stem_mute(&self, kind: &str, muted: bool) -> Result<(), String> {
+        let slot = stem_kind_index(kind).ok_or_else(|| format!("Stem desconocido: {kind}"))?;
+        self.stem_controls.set_muted(slot, muted);
+        Ok(())
+    }
+
+    pub fn set_stem_solo(&self, kind: &str, solo: bool) -> Result<(), String> {
+        let slot = stem_kind_index(kind).ok_or_else(|| format!("Stem desconocido: {kind}"))?;
+        self.stem_controls.set_solo(slot, solo);
+        Ok(())
+    }
+
     pub fn stop_processing(&self) {
         if let Ok(mut guard) = self.stop_tx.lock() {
             if let Some(tx) = guard.take() {
@@ -397,6 +572,14 @@ impl AudioEngine {
         if let Ok(mut guard) = self.old_rx.lock() {
             guard.take();
         }
+        if let Ok(mut guard) = self.player_cmd_tx.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.player_recycle_rx.lock() {
+            guard.take();
+        }
+        self.player_playing.store(false, Ordering::Relaxed);
+        self.player_pos_ms.store(0f64.to_bits(), Ordering::Relaxed);
         self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
         self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
         if let Ok(mut info) = self.info.lock() {
@@ -542,6 +725,12 @@ impl AudioEngine {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<EngineInfo, String>>(1);
         let (chain_tx, chain_rx) = RingBuffer::<FxChain>::new(8);
         let (old_tx, old_rx) = RingBuffer::<FxChain>::new(8);
+        let (player_cmd_tx, player_cmd_rx) = RingBuffer::<PlayerCommand>::new(16);
+        let (player_recycle_tx, player_recycle_rx) = RingBuffer::<Option<Arc<StemSet>>>::new(8);
+        let initial_stems = self.player_set.lock().ok().and_then(|g| g.clone());
+        let stem_controls = Arc::clone(&self.stem_controls);
+        let player_playing = Arc::clone(&self.player_playing);
+        let player_pos_ms = Arc::clone(&self.player_pos_ms);
 
         let meter_in = Arc::clone(&self.meter_in);
         let meter_out = Arc::clone(&self.meter_out);
@@ -553,6 +742,8 @@ impl AudioEngine {
         // todo y luego reporta; los extremos tx/old_rx ya quedan accesibles aquí.
         let mut chain_tx_holder = Some(chain_tx);
         let mut old_rx_holder = Some(old_rx);
+        let mut player_cmd_tx_holder = Some(player_cmd_tx);
+        let mut player_recycle_rx_holder = Some(player_recycle_rx);
 
         let handle = thread::Builder::new()
             .name("mgh-audio-engine".into())
@@ -579,6 +770,14 @@ impl AudioEngine {
                     let sr = in_rate as f32;
                     let initial_chain = FxChain::new(prepared, sr);
                     let (audio_tx, audio_rx) = RingBuffer::<f32>::new(8192);
+                    let output_player = OutputPlayer {
+                        runtime: PlayerRuntime::new(initial_stems, in_rate),
+                        cmd_rx: player_cmd_rx,
+                        recycle_tx: player_recycle_tx,
+                        controls: Arc::clone(&stem_controls),
+                        playing: Arc::clone(&player_playing),
+                        pos_ms: Arc::clone(&player_pos_ms),
+                    };
 
                     let input_stream = match in_format {
                         SampleFormat::F32 => build_input_stream::<f32>(
@@ -624,6 +823,7 @@ impl AudioEngine {
                             initial_chain,
                             chain_rx,
                             old_tx,
+                            output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
                         ),
@@ -634,6 +834,7 @@ impl AudioEngine {
                             initial_chain,
                             chain_rx,
                             old_tx,
+                            output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
                         ),
@@ -644,6 +845,7 @@ impl AudioEngine {
                             initial_chain,
                             chain_rx,
                             old_tx,
+                            output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
                         ),
@@ -654,6 +856,7 @@ impl AudioEngine {
                             initial_chain,
                             chain_rx,
                             old_tx,
+                            output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
                         ),
@@ -722,6 +925,14 @@ impl AudioEngine {
                     .old_rx
                     .lock()
                     .map_err(|_| "Estado bloqueado".to_string())? = old_rx_holder.take();
+                *self
+                    .player_cmd_tx
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = player_cmd_tx_holder.take();
+                *self
+                    .player_recycle_rx
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = player_recycle_rx_holder.take();
                 *self
                     .info
                     .lock()

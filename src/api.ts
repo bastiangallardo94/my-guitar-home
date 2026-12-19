@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, CatalogSong, EngineInfo, ImportTabInput, Levels, Song, TabData } from './types';
+import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ImportTabInput, Levels, PlayerInfo, Song, StemJobStatus, TabData } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -22,6 +22,26 @@ export const api = {
   setFxChain: (nodes: FxNodeSpec[]) => invoke<void>('set_fx_chain', { nodes }),
   setFxParam: (id: string, key: string, value: number) => invoke<void>('set_fx_param', { id, key, value }),
   setFxBypass: (id: string, enabled: boolean) => invoke<void>('set_fx_bypass', { id, enabled }),
+  getAudioInfo: (songId: string) => invoke<AudioInfo | null>('get_audio_info', { songId }),
+  attachAudio: (songId: string, fileName: string, bytes: Uint8Array) =>
+    invoke<AudioInfo>('attach_audio', bytes, {
+      headers: { 'x-song-id': songId, 'x-file-name': encodeURIComponent(fileName) },
+    }),
+  removeAudio: (songId: string) => invoke<void>('remove_audio', { songId }),
+  stemStatus: (songId: string) => invoke<StemJobStatus>('stem_status', { songId }),
+  startStemSeparation: (songId: string, model: string) =>
+    invoke<void>('start_stem_separation', { songId, model }),
+  cancelStemSeparation: (songId: string) => invoke<void>('cancel_stem_separation', { songId }),
+  clearStems: (songId: string) => invoke<void>('clear_stems', { songId }),
+  loadSongStems: (songId: string) => invoke<PlayerInfo>('load_song_stems', { songId }),
+  playerStatus: () => invoke<PlayerInfo>('player_status'),
+  playStems: () => invoke<void>('play_stems'),
+  pauseStems: () => invoke<void>('pause_stems'),
+  stopStems: () => invoke<void>('stop_stems'),
+  seekStems: (ms: number) => invoke<void>('seek_stems', { ms }),
+  setStemGain: (kind: string, gain: number) => invoke<void>('set_stem_gain', { kind, gain }),
+  setStemMute: (kind: string, muted: boolean) => invoke<void>('set_stem_mute', { kind, muted }),
+  setStemSolo: (kind: string, solo: boolean) => invoke<void>('set_stem_solo', { kind, solo }),
   appInfo: () => invoke<AppInfo>('app_info'),
   openExternal: (url: string) => openUrl(url),
 };

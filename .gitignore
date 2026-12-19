@@ -28,3 +28,8 @@ npm-debug.log*
 
 # Tauri
 src-tauri/gen/
+
+# Worker de stems (entorno y modelos descargados)
+worker/.venv/
+worker/models/
+__pycache__/

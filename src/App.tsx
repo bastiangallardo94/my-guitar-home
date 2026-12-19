@@ -107,7 +107,16 @@ export default function App() {
         )}
         {view === 'practica' && (
           practiceSong ? (
-            <PracticeView key={practiceSong.id} song={practiceSong} onBack={() => setView('biblioteca')} onNotify={notify} />
+            <PracticeView
+              key={practiceSong.id}
+              song={practiceSong}
+              onBack={() => {
+                setView('biblioteca');
+                void refreshSongs();
+              }}
+              onOpenRig={() => setView('guitarra')}
+              onNotify={notify}
+            />
           ) : (
             <div className="view-inner">
               <div className="empty-state card">

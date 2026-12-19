@@ -1,11 +1,12 @@
 //! Núcleo local de My Guitar Home: biblioteca SQLite, importación de tabs y
 //! búsqueda en el catálogo público de Songsterr (solo búsqueda + enlace).
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ALLOWED_INSTRUMENTS: [&str; 6] = ["guitar", "bass", "drums", "vocals", "piano", "other"];
@@ -30,6 +31,8 @@ pub struct Song {
     pub tab_format: String,
     pub tracks: Vec<TrackInfo>,
     pub created_at: i64,
+    pub has_audio: bool,
+    pub has_stems: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,6 +60,32 @@ pub struct TabData {
     pub file_name: String,
     pub data: Vec<u8>,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioInfo {
+    pub file_name: String,
+    pub duration_ms: i64,
+    pub sample_rate: i64,
+    pub channels: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StemInfo {
+    pub kind: String,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StemSetRecord {
+    pub model_id: String,
+    pub rel_dir: String,
+    pub stems: Vec<StemInfo>,
+}
+
+mod stems;
+pub use stems::{StemConfig, StemJobStatus, StemManager};
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -108,6 +137,7 @@ fn normalize_instrument(instrument: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 pub struct Library {
     data_dir: PathBuf,
 }
@@ -153,15 +183,283 @@ impl Library {
                 tuning TEXT,
                 difficulty INTEGER
             );
-            CREATE INDEX IF NOT EXISTS idx_tracks_song ON tracks(song_id, idx);",
+            CREATE INDEX IF NOT EXISTS idx_tracks_song ON tracks(song_id, idx);
+            CREATE TABLE IF NOT EXISTS song_audio (
+                song_id TEXT PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+                file_name TEXT NOT NULL,
+                wav_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                sample_rate INTEGER NOT NULL,
+                channels INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stem_sets (
+                song_id TEXT PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+                model_id TEXT NOT NULL,
+                rel_dir TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stem_files (
+                song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                PRIMARY KEY (song_id, kind)
+            );",
         )
         .map_err(|e| e.to_string())
+    }
+
+    fn song_exists(&self, conn: &Connection, song_id: &str) -> Result<bool, String> {
+        let exists: Option<i64> = conn
+            .query_row("SELECT 1 FROM songs WHERE id = ?1", params![song_id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(exists.is_some())
+    }
+
+    /// Copia el audio original y lo decodifica a un WAV de trabajo estéreo a
+    /// 44.1 kHz con ffmpeg. Reemplaza stems anteriores de la canción.
+    pub fn attach_audio(
+        &self,
+        song_id: &str,
+        file_name: &str,
+        data: &[u8],
+    ) -> Result<AudioInfo, String> {
+        if data.is_empty() {
+            return Err("El archivo de audio está vacío.".into());
+        }
+        let conn = self.connect()?;
+        if !self.song_exists(&conn, song_id)? {
+            return Err("Canción no encontrada.".into());
+        }
+        drop(conn);
+        let safe_name = sanitize_file_name(file_name, "audio");
+        let audio_dir = self.data_dir.join("audio").join(song_id);
+        if audio_dir.exists() {
+            fs::remove_dir_all(&audio_dir)
+                .map_err(|e| format!("No se pudo limpiar el audio anterior: {e}"))?;
+        }
+        fs::create_dir_all(&audio_dir)
+            .map_err(|e| format!("No se pudo crear la carpeta de audio: {e}"))?;
+        let original_path = audio_dir.join(format!("original_{safe_name}"));
+        fs::write(&original_path, data).map_err(|e| format!("No se pudo guardar el audio: {e}"))?;
+        let work_path = audio_dir.join("work.wav");
+        let output = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(&original_path)
+            .args(["-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le"])
+            .arg(&work_path)
+            .output()
+            .map_err(|e| {
+                let _ = fs::remove_dir_all(&audio_dir);
+                format!("No se pudo ejecutar ffmpeg para decodificar el audio: {e}. Instala ffmpeg en el PATH.")
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let msg = stderr
+                .lines()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let _ = fs::remove_dir_all(&audio_dir);
+            return Err(format!(
+                "No se pudo decodificar el audio con ffmpeg: {}",
+                if msg.is_empty() {
+                    "formato no soportado".to_string()
+                } else {
+                    msg
+                }
+            ));
+        }
+        let reader = hound::WavReader::open(&work_path).map_err(|e| {
+            let _ = fs::remove_dir_all(&audio_dir);
+            format!("El WAV de trabajo no se pudo leer: {e}")
+        })?;
+        let spec = reader.spec();
+        let frames = reader.len() as i64;
+        let sample_rate = spec.sample_rate as i64;
+        let channels = spec.channels as i64;
+        let duration_ms = if sample_rate > 0 {
+            (frames * 1000) / (sample_rate * channels.max(1))
+        } else {
+            0
+        };
+        let sha = format!("{:x}", Sha256::digest(data));
+        let rel_wav = format!("audio/{song_id}/work.wav");
+        let mut conn = self.connect()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO song_audio (song_id, file_name, wav_path, sha256, duration_ms, sample_rate, channels, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(song_id) DO UPDATE SET file_name = excluded.file_name, wav_path = excluded.wav_path,
+               sha256 = excluded.sha256, duration_ms = excluded.duration_ms, sample_rate = excluded.sample_rate,
+               channels = excluded.channels, created_at = excluded.created_at",
+            params![song_id, safe_name, rel_wav, sha, duration_ms, sample_rate, channels, now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        // Un audio nuevo invalida cualquier separación anterior.
+        tx.execute(
+            "DELETE FROM stem_files WHERE song_id = ?1",
+            params![song_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
+        Ok(AudioInfo {
+            file_name: safe_name,
+            duration_ms,
+            sample_rate,
+            channels,
+        })
+    }
+
+    pub fn audio_info(&self, song_id: &str) -> Result<Option<AudioInfo>, String> {
+        let conn = self.connect()?;
+        conn.query_row(
+            "SELECT file_name, duration_ms, sample_rate, channels FROM song_audio WHERE song_id = ?1",
+            params![song_id],
+            |row| {
+                Ok(AudioInfo {
+                    file_name: row.get(0)?,
+                    duration_ms: row.get(1)?,
+                    sample_rate: row.get(2)?,
+                    channels: row.get(3)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn audio_work_path(&self, song_id: &str) -> Result<Option<PathBuf>, String> {
+        let conn = self.connect()?;
+        let rel: Option<String> = conn
+            .query_row(
+                "SELECT wav_path FROM song_audio WHERE song_id = ?1",
+                params![song_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(rel.map(|p| self.data_dir.join(p)))
+    }
+
+    pub fn remove_audio(&self, song_id: &str) -> Result<(), String> {
+        let conn = self.connect()?;
+        conn.execute(
+            "DELETE FROM song_audio WHERE song_id = ?1",
+            params![song_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM stem_files WHERE song_id = ?1",
+            params![song_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+            .map_err(|e| e.to_string())?;
+        let _ = fs::remove_dir_all(self.data_dir.join("audio").join(song_id));
+        let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
+        Ok(())
+    }
+
+    pub fn save_stems(
+        &self,
+        song_id: &str,
+        model_id: &str,
+        rel_dir: &str,
+        stems: &[StemInfo],
+    ) -> Result<(), String> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM stem_files WHERE song_id = ?1",
+            params![song_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO stem_sets (song_id, model_id, rel_dir, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![song_id, model_id, rel_dir, now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        for stem in stems {
+            tx.execute(
+                "INSERT INTO stem_files (song_id, kind, file_name) VALUES (?1, ?2, ?3)",
+                params![song_id, stem.kind, stem.file_name],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn stem_set(&self, song_id: &str) -> Result<Option<StemSetRecord>, String> {
+        let conn = self.connect()?;
+        let head: Option<(String, String)> = conn
+            .query_row(
+                "SELECT model_id, rel_dir FROM stem_sets WHERE song_id = ?1",
+                params![song_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((model_id, rel_dir)) = head else {
+            return Ok(None);
+        };
+        let mut stmt = conn
+            .prepare("SELECT kind, file_name FROM stem_files WHERE song_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![song_id], |row| {
+                Ok(StemInfo {
+                    kind: row.get(0)?,
+                    file_name: row.get(1)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut stems = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        stems.sort_by_key(|s| stem_kind_order(&s.kind));
+        Ok(Some(StemSetRecord {
+            model_id,
+            rel_dir,
+            stems,
+        }))
+    }
+
+    pub fn clear_stems(&self, song_id: &str) -> Result<(), String> {
+        let conn = self.connect()?;
+        conn.execute(
+            "DELETE FROM stem_files WHERE song_id = ?1",
+            params![song_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+            .map_err(|e| e.to_string())?;
+        let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
+        Ok(())
     }
 
     pub fn list_songs(&self) -> Result<Vec<Song>, String> {
         let conn = self.connect()?;
         let mut stmt = conn
-            .prepare("SELECT id, title, artist, tab_format, created_at FROM songs ORDER BY created_at DESC")
+            .prepare(
+                "SELECT s.id, s.title, s.artist, s.tab_format, s.created_at,
+                    EXISTS(SELECT 1 FROM song_audio a WHERE a.song_id = s.id),
+                    EXISTS(SELECT 1 FROM stem_sets st WHERE st.song_id = s.id)
+                 FROM songs s ORDER BY s.created_at DESC",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| {
@@ -171,12 +469,15 @@ impl Library {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)? != 0,
+                    row.get::<_, i64>(6)? != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
         let mut songs = Vec::new();
         for row in rows {
-            let (id, title, artist, tab_format, created_at) = row.map_err(|e| e.to_string())?;
+            let (id, title, artist, tab_format, created_at, has_audio, has_stems) =
+                row.map_err(|e| e.to_string())?;
             let tracks = self.tracks_for(&conn, &id)?;
             songs.push(Song {
                 id,
@@ -185,6 +486,8 @@ impl Library {
                 tab_format,
                 tracks,
                 created_at,
+                has_audio,
+                has_stems,
             });
         }
         Ok(songs)
@@ -290,6 +593,8 @@ impl Library {
             tab_format,
             tracks,
             created_at,
+            has_audio: false,
+            has_stems: false,
         })
     }
 
@@ -324,6 +629,8 @@ impl Library {
             .map_err(|e| e.to_string())?;
         let song_dir = self.data_dir.join("tabs").join(id);
         let _ = fs::remove_dir_all(&song_dir);
+        let _ = fs::remove_dir_all(self.data_dir.join("audio").join(id));
+        let _ = fs::remove_dir_all(self.data_dir.join("stems").join(id));
         let _ = path;
         Ok(())
     }
@@ -351,6 +658,19 @@ pub struct CatalogSong {
     pub tuning: Option<Vec<i64>>,
     pub url: String,
     pub revision_id: Option<i64>,
+}
+
+pub(crate) fn stem_kind_order(kind: &str) -> usize {
+    match kind {
+        "vocals" => 0,
+        "drums" => 1,
+        "bass" => 2,
+        "guitar" => 3,
+        "piano" => 4,
+        "other" => 5,
+        "instrumental" => 6,
+        _ => 9,
+    }
 }
 
 /// Réplica de las reglas de slug que documenta la API pública de Songsterr.
@@ -606,6 +926,108 @@ mod tests {
         assert_eq!(data.file_name, "mi_riff.gp5");
         lib.delete_song(&song.id).expect("delete");
         assert!(lib.list_songs().expect("list2").is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stems_roundtrip_and_flags() {
+        let dir = temp_dir();
+        let lib = Library::new(dir.clone()).expect("library");
+        let song = lib
+            .import_tab(ImportTabInput {
+                file_name: "riff.gp5".into(),
+                data: vec![1, 2, 3],
+                title: "Riff".into(),
+                artist: "Autor".into(),
+                tracks: vec![],
+            })
+            .expect("import");
+        let stems = vec![
+            StemInfo {
+                kind: "bass".into(),
+                file_name: "bass.wav".into(),
+            },
+            StemInfo {
+                kind: "vocals".into(),
+                file_name: "vocals.wav".into(),
+            },
+        ];
+        lib.save_stems(&song.id, "htdemucs_6s", "stems/x/htdemucs_6s", &stems)
+            .expect("save stems");
+        let list = lib.list_songs().expect("list");
+        assert!(list[0].has_stems);
+        assert!(!list[0].has_audio);
+        let stored = lib.stem_set(&song.id).expect("set").expect("some");
+        assert_eq!(stored.model_id, "htdemucs_6s");
+        assert_eq!(
+            stored
+                .stems
+                .iter()
+                .map(|s| s.kind.as_str())
+                .collect::<Vec<_>>(),
+            vec!["vocals", "bass"]
+        );
+        lib.clear_stems(&song.id).expect("clear");
+        assert!(lib.stem_set(&song.id).expect("set2").is_none());
+        assert!(!lib.list_songs().expect("list2")[0].has_stems);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn attach_audio_decodes_with_ffmpeg() {
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let dir = temp_dir();
+        let lib = Library::new(dir.clone()).expect("library");
+        let song = lib
+            .import_tab(ImportTabInput {
+                file_name: "riff.musicxml".into(),
+                data: vec![1, 2, 3],
+                title: "Riff".into(),
+                artist: "Autor".into(),
+                tracks: vec![],
+            })
+            .expect("import");
+        // WAV PCM 16 estéreo de 0.5 s a 22.05 kHz: ffmpeg debe normalizarlo.
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: 22050,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer = hound::WavWriter::new(&mut cursor, spec).expect("wav");
+            for i in 0..11025u32 {
+                let v = ((i as f32 * 0.1).sin() * 8000.0) as i16;
+                writer.write_sample(v).unwrap();
+                writer.write_sample(v).unwrap();
+            }
+            writer.finalize().expect("finalize");
+        }
+        let bytes = cursor.into_inner();
+        let info = lib
+            .attach_audio(&song.id, "mezcla de prueba.wav", &bytes)
+            .expect("attach");
+        assert_eq!(info.sample_rate, 44100);
+        assert_eq!(info.channels, 2);
+        assert!(
+            (info.duration_ms - 500).abs() <= 5,
+            "duration {}",
+            info.duration_ms
+        );
+        assert_eq!(info.file_name, "mezcla_de_prueba.wav");
+        let work = lib.audio_work_path(&song.id).expect("path").expect("some");
+        assert!(work.exists());
+        let spec = hound::WavReader::open(&work).expect("read").spec();
+        assert_eq!(spec.sample_rate, 44100);
+        assert_eq!(spec.channels, 2);
+        assert!(lib.audio_info(&song.id).expect("info").is_some());
+        assert!(lib.list_songs().expect("list")[0].has_audio);
+        lib.remove_audio(&song.id).expect("remove");
+        assert!(!work.exists());
+        assert!(lib.audio_info(&song.id).expect("info2").is_none());
         let _ = fs::remove_dir_all(dir);
     }
 }

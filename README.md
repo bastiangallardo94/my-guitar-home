@@ -2,7 +2,7 @@
 
 App de escritorio **cross-OS (Linux · macOS · Windows)** para buscar y aprender tabs de **guitarra, bajo y batería**, reproducir la canción, **quitar la guitarra** para tocar encima y conectar tu guitarra a una **cadena de efectos digitales propia** que suene junto con la música.
 
-> **Estado: fase de planificación (diciembre 2026).** Este repositorio contiene la arquitectura, el stack propuesto, el modelo de datos, el plan de implementación, la investigación técnica, el sistema de temas de pedales y un **prototipo HTML interactivo** para validar el diseño. Todavía no hay código de la aplicación.
+> **Estado: Fase 1 · MVP en construcción (diciembre 2026).** Ya hay una app de escritorio funcional (Tauri 2 + React + Rust) con biblioteca local, práctica con alphaTab, motor de audio nativo con pedalboard DSP y separación de stems. El prototipo HTML y la documentación de diseño siguen disponibles para validar la interfaz.
 >
 > **Licencia:** GPL-3.0-or-later (ver [`LICENSE`](LICENSE) y la explicación en [`docs/08-licencias-en-simple.md`](docs/08-licencias-en-simple.md)).
 
@@ -34,16 +34,23 @@ Prueba estos recorridos:
 Ya hay una primera rebanada funcional de la app de escritorio (**Tauri 2 + React/TypeScript + Rust**):
 
 - **Biblioteca local:** importa `.gp3–.gp8`, `.gpx`, `.gp`, `.musicxml/.mxl`, `.xml`, `.capx` y `.alphatex`; extrae título, artista y pistas con alphaTab y guarda el archivo + metadatos en SQLite (`<app_data_dir>/library.db` y `tabs/`). Eliminar con confirmación.
-- **Práctica:** render de la tablatura con alphaTab 1.9, selector de pista, reproducción con el SoundFont incluido (Sonivox), pausa/stop, velocidad 0.5×–1.25×, bucle y cursor.
+- **Práctica:** render de la tablatura con alphaTab 1.9, selector de pista, pausa/stop, bucle y cursor. Fuente **Tab (MIDI)** con el SoundFont incluido (Sonivox), velocidad 0.5×–1.25×; o fuente **Stems** con el audio separado sonando desde el motor nativo y el cursor de alphaTab sincronizado (media externa). Barra de progreso con búsqueda de posición.
+- **Audio de la canción y separación de stems:** vincula MP3/FLAC/WAV/OGG/M4A (se copia el original y se normaliza a WAV estéreo 44.1 kHz con `ffmpeg`), elige modelo (**Equilibrado · `htdemucs_6s`** de 6 pistas o **Rápido · `htdemucs`** de 4), separa en segundo plano con progreso y cancelación, y mezcla los stems en la práctica: M/S por pista, volumen, modos **Sin guitarra / Solo guitarra / Todo**, persistencia por canción, borrar stems o quitar audio. Los stems se cargan en el motor nativo y suenan mezclados con tu guitarra a través del pedalboard.
+- **Motor nativo de canción:** reproductor de stems en memoria (decodifica WAV PCM 16 bits, remuestrea por interpolación lineal a la frecuencia de salida), transporte con play/pausa/seek, mezcla estéreo + guitarra mono con la cadena FX, controles por atómicos y comandos por ring SPSC sin locks ni asignaciones en el callback.
 - **Buscar:** coincidencias locales + catálogo público de Songsterr (`/api/search`) con filtros de instrumento/dificultad y botón «Ver en Songsterr» que abre la ficha en el navegador.
 - **Guitarra — motor de audio nativo (CPAL):** captura la entrada (p. ej. Scarlett 2i2), la pasa por la cadena de efectos DSP en tiempo real y la mezcla a la salida elegida; ganancias de entrada/salida y medidores de entrada y salida. Probado en duplex con la Scarlett 2i2 4th Gen.
 - **Pedalboard:** 12 efectos DSP propios en Rust (`gate`, `comp`, `drive`, `distortion`, `eq`, `chorus`, `delay`, `reverb`, `amp`, `cab`, `fuzz`, `bitcrush`), 7 presets (Clean, Crunch (Mi rig), Lead, Ambient, Riff Crudo, Arcade 8-bit, Crudo B/N), bypass, parámetros en tiempo real sin locks, mover con ← →, añadir/quitar pedales y persistencia local del rig.
 - **Ajustes:** dispositivos detectados, versión y licencia.
-- **Siguiente iteración:** separación de stems (worker Python + `htdemucs_6s`), audio de la canción y mezcla con el motor nativo, transporte/synth propio para la tab, NAM/IR reales, afinador, temas de pedales en la app y empaquetado final.
+- **Limitaciones actuales:** la velocidad de los stems está deshabilitada (falta time-stretch sin cambio de tono con Signalsmith Stretch); el cursor se alinea de forma lineal con la duración del audio (sin puntos de sincronía finos); el worker y los modelos son locales al repo (pendiente empaquetar sidecar y descarga de modelos con licencia visible); Amp/Cab son aproximaciones DSP (sin NAM/IR reales).
+- **Siguiente iteración:** time-stretch de stems, transporte/synth propio para la tab, NAM/IR reales, afinador, temas de pedales en la app, empaquetado del worker/modelos y builds para macOS/Windows.
 
 ### Cómo ejecutar en desarrollo
 
-Requisitos: Node 20+, Rust (instalado con `rustup` en `~/.cargo`) y en Linux las librerías WebKitGTK 4.1 / GTK3 / ALSA (ya presentes en Omarchy).
+Requisitos: Node 20+, Rust (instalado con `rustup` en `~/.cargo`), `ffmpeg` y, para separar stems, `uv` + Python (probado con 3.14). En Linux hacen falta las librerías WebKitGTK 4.1 / GTK3 / ALSA (ya presentes en Omarchy). Para la separación de stems instala una vez el worker:
+
+```bash
+cd worker && ./setup.sh && cd ..   # crea worker/.venv (~6 GB con PyTorch) e instala audio-separator
+```
 
 ```bash
 source "$HOME/.cargo/env"    # añade esto a tu ~/.bashrc si abres una terminal nueva
@@ -51,13 +58,17 @@ npm install
 npm run tauri dev            # abre la app de escritorio
 # otras comprobaciones
 npm run build                # typecheck + build del frontend
-cargo test -p mgh-core -p mgh-dsp   # pruebas de biblioteca/catálogo y de la cadena DSP
+cargo test -p mgh-core -p mgh-audio -p mgh-dsp   # biblioteca, reproductor de stems, cadena DSP
+MGH_RUN_WORKER_TEST=1 cargo test -p mgh-core worker_separates_synthetic_audio -- --nocapture  # worker real (lento)
 cargo run -p mgh-audio --example devices        # lista dispositivos de audio (CPAL)
 cargo run -p mgh-audio --example engine_smoke   # prueba silenciosa del motor (entrada→FX→salida)
+cargo run -p mgh-audio --example engine_stems_smoke -- /ruta/a/stems   # prueba silenciosa del reproductor de stems
 cargo build -p my-guitar-home
 ```
 
-Estructura: `src/` (UI React + alphaTab + estilos), `src-tauri/` (shell Tauri, comandos IPC), `crates/core` (SQLite, importación, catálogo Songsterr), `crates/dsp` (efectos y cadena en tiempo real), `crates/audio-engine` (CPAL, motor entrada→FX→salida), `fixtures/` (tab original de prueba en MusicXML). El arte SVG de los pedales también está copiado en `public/img/pedals/` para la vista Guitarra.
+Estructura: `src/` (UI React + alphaTab + estilos), `src-tauri/` (shell Tauri, comandos IPC), `crates/core` (SQLite, importación, catálogo Songsterr, orquestador de stems), `crates/dsp` (efectos y cadena en tiempo real), `crates/audio-engine` (CPAL, motor entrada→FX→salida y reproductor de stems), `worker/` (sidecar Python de separación y su venv/modelos locales, fuera de git), `fixtures/` (tab original de prueba en MusicXML). El arte SVG de los pedales también está copiado en `public/img/pedals/` para la vista Guitarra. Detalles del worker en [`worker/README.md`](worker/README.md).
+
+Flujo de stems: añade el audio en **Práctica → Canción y stems → Añadir audio**, pulsa **Separar pistas** (se descarga el modelo la primera vez), espera el progreso y elige **Sin guitarra** para tocar encima; tu guitarra entra por la interfaz y el pedalboard de **Guitarra** mientras los stems suenan por el motor nativo. La fuente **Stems** inicia el motor automáticamente si estaba detenido (usando los dispositivos y ganancias guardados en Guitarra).
 
 ## Documentación
 

@@ -7,12 +7,17 @@ export interface ParsedTab {
   tracks: ImportTrack[];
 }
 
-export function createSettings(): alphaTab.Settings {
+export type PlaybackSource = 'tab' | 'stems';
+
+export function createSettings(source: PlaybackSource = 'tab'): alphaTab.Settings {
   const settings = new alphaTab.Settings();
   settings.core.fontDirectory = '/font/';
   settings.core.logLevel = alphaTab.LogLevel.Error;
-  settings.player.playerMode = alphaTab.PlayerMode.EnabledAutomatic;
-  settings.player.soundFont = '/soundfont/sonivox.sf2';
+  settings.player.playerMode =
+    source === 'stems'
+      ? alphaTab.PlayerMode.EnabledExternalMedia
+      : alphaTab.PlayerMode.EnabledAutomatic;
+  settings.player.soundFont = source === 'stems' ? '' : '/soundfont/sonivox.sf2';
   settings.player.enableCursor = true;
   settings.player.enableUserInteraction = true;
   settings.display.layoutMode = alphaTab.LayoutMode.Page;

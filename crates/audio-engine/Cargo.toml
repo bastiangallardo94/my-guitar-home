@@ -9,3 +9,4 @@ cpal = "0.17"
 serde = { version = "1", features = ["derive"] }
 mgh-dsp = { path = "../dsp" }
 rtrb = "0.3"
+hound = "3.5"

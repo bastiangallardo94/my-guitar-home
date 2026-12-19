@@ -13,6 +13,7 @@ import {
   type EffectType,
   type RigNode,
 } from '../lib/rig';
+import { loadAudioPrefs, storeAudioPrefs } from '../lib/audioPrefs';
 import type { AudioDevices, EngineInfo, Levels } from '../types';
 
 const BAR_COUNT = 22;
@@ -33,16 +34,17 @@ function Meter({ value, label }: { value: number; label: string }) {
 
 export default function RigView({ onNotify }: { onNotify: (message: string) => void }) {
   const initialRig = useMemo(() => loadStoredRig(), []);
+  const initialPrefs = useMemo(() => loadAudioPrefs(), []);
   const [presetName, setPresetName] = useState(initialRig.presetName);
   const [nodes, setNodes] = useState<RigNode[]>(initialRig.nodes);
   const [selectedId, setSelectedId] = useState<string | null>(initialRig.nodes[0]?.id ?? null);
   const [addType, setAddType] = useState<EffectType>('drive');
 
   const [devices, setDevices] = useState<AudioDevices | null>(null);
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const [inputGain, setInputGain] = useState(100);
-  const [masterGain, setMasterGain] = useState(75);
+  const [input, setInput] = useState(initialPrefs.input);
+  const [output, setOutput] = useState(initialPrefs.output);
+  const [inputGain, setInputGain] = useState(Math.round(initialPrefs.inputGain * 100));
+  const [masterGain, setMasterGain] = useState(Math.round(initialPrefs.masterGain * 100));
   const [running, setRunning] = useState(false);
   const [info, setInfo] = useState<EngineInfo | null>(null);
   const [levels, setLevels] = useState<Levels>({ input: 0, output: 0 });
@@ -58,14 +60,23 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   }, [presetName, nodes]);
 
   useEffect(() => {
+    storeAudioPrefs({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100 });
+  }, [input, output, inputGain, masterGain]);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const [dev, status] = await Promise.all([api.listAudioDevices(), api.audioStatus()]);
         if (cancelled) return;
         setDevices(dev);
-        setInput(dev.defaultInput || dev.inputs[0] || '');
-        setOutput(dev.defaultOutput || dev.outputs[0] || '');
+        const saved = loadAudioPrefs();
+        const pick = (savedName: string, list: string[], fallback?: string | null) => {
+          if (savedName && (list.includes(savedName) || savedName.toLowerCase().includes('default'))) return savedName;
+          return fallback || list[0] || '';
+        };
+        setInput(pick(saved.input, dev.inputs, dev.defaultInput));
+        setOutput(pick(saved.output, dev.outputs, dev.defaultOutput));
         if (status.running) {
           setInfo(status);
           setRunning(true);

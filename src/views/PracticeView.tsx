@@ -1,13 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as alphaTab from '@coderline/alphatab';
 import { api } from '../api';
-import { createSettings, scoreTracks } from '../lib/alpha';
+import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
 import { formatMs, instrumentLabel } from '../lib/format';
-import type { Song } from '../types';
+import { loadAudioPrefs } from '../lib/audioPrefs';
+import { loadStoredRig, toFxSpecs } from '../lib/rig';
+import {
+  STEM_MODELS,
+  applyMixPreset,
+  formatModelName,
+  loadStoredMix,
+  pushMixToEngine,
+  storeMix,
+  stemLabel,
+  type MixPreset,
+  type StemMix,
+  type StemMixState,
+} from '../lib/stems';
+import type { AudioInfo, PlayerInfo, Song, StemJobStatus } from '../types';
 
 interface Props {
   song: Song;
   onBack: () => void;
+  onOpenRig: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -15,6 +30,17 @@ interface ViewTrack {
   name: string;
   instrument: string;
 }
+
+const EMPTY_STEMS: StemJobStatus = {
+  status: 'none',
+  pct: 0,
+  stage: '',
+  error: null,
+  modelId: null,
+  stems: [],
+};
+
+const AUDIO_ACCEPT = '.mp3,.flac,.wav,.ogg,.m4a,.aac,.opus,audio/*';
 
 function applySelectedTrack(at: any, score: any, idx: number) {
   const list = scoreTracks(score);
@@ -30,11 +56,17 @@ function applySelectedTrack(at: any, score: any, idx: number) {
   });
 }
 
-export default function PracticeView({ song, onBack, onNotify }: Props) {
+export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<any>(null);
   const scoreRef = useRef<any>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const atPlayingRef = useRef(false);
+  const loopingRef = useRef(false);
+  const lastPlayerPosRef = useRef(-1);
+  const lastPlayerPlayingRef = useRef<boolean | null>(null);
+  const finishedPollsRef = useRef(0);
 
   const [tracks, setTracks] = useState<ViewTrack[]>([]);
   const [trackIndex, setTrackIndex] = useState(0);
@@ -46,26 +78,206 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
   const [speed, setSpeed] = useState(1);
   const [looping, setLooping] = useState(false);
 
+  /* Audio y separación de stems */
+  const [audio, setAudio] = useState<AudioInfo | null>(null);
+  const [audioBusy, setAudioBusy] = useState(false);
+  const [stems, setStems] = useState<StemJobStatus>(EMPTY_STEMS);
+  const [model, setModel] = useState('htdemucs_6s');
+  const [stemsInfo, setStemsInfo] = useState<PlayerInfo | null>(null);
+  const [loadingStems, setLoadingStems] = useState(false);
+  const [mix, setMix] = useState<StemMixState>({});
+  const [sourceChoice, setSourceChoice] = useState<'stems' | 'tab' | null>(null);
+  const [sepStartedAt, setSepStartedAt] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  const stemsReady = stems.status === 'ready' && stems.stems.length > 0;
+  const stemsKey = stemsReady
+    ? `${song.id}|${stems.modelId ?? ''}|${stems.stems.map((s) => s.kind).join(',')}`
+    : '';
+  const effectiveSource: PlaybackSource = stemsReady && sourceChoice !== 'tab' ? 'stems' : 'tab';
+  const stemKinds = stemsInfo?.stems?.length ? stemsInfo.stems : stems.stems.map((s) => s.kind);
+  const hasGuitarStem = stemKinds.includes('guitar');
+  const modelDef = STEM_MODELS.find((m) => m.id === model) ?? STEM_MODELS[0];
+
+  const refreshStemStatus = useCallback(async () => {
+    try {
+      const st = await api.stemStatus(song.id);
+      setStems(st);
+      if (st.status === 'processing') setSepStartedAt((prev) => prev ?? Date.now());
+      else setSepStartedAt(null);
+    } catch {
+      /* se reintentará con el polling o la próxima acción */
+    }
+  }, [song.id]);
+
+  /* Carga inicial de audio y estado de stems al cambiar de canción */
   useEffect(() => {
+    let cancelled = false;
+    setAudio(null);
+    setStems(EMPTY_STEMS);
+    setStemsInfo(null);
+    setMix({});
+    setSourceChoice(null);
+    setSepStartedAt(null);
+    setError('');
+    api
+      .getAudioInfo(song.id)
+      .then((info) => {
+        if (!cancelled) setAudio(info);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(`No se pudo leer el estado del audio: ${String(err)}`);
+      });
+    void refreshStemStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, [song.id, refreshStemStatus]);
+
+  /* Polling del progreso de separación */
+  useEffect(() => {
+    if (stems.status !== 'processing') return;
+    const id = window.setInterval(() => {
+      void refreshStemStatus();
+    }, 450);
+    return () => window.clearInterval(id);
+  }, [stems.status, refreshStemStatus]);
+
+  /* Cronómetro visible durante la separación */
+  useEffect(() => {
+    if (sepStartedAt == null) {
+      setElapsedSec(0);
+      return;
+    }
+    setElapsedSec(Math.floor((Date.now() - sepStartedAt) / 1000));
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - sepStartedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sepStartedAt]);
+
+  /* Carga los stems en el motor nativo cuando están listos */
+  useEffect(() => {
+    if (!stemsKey) {
+      setStemsInfo(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingStems(true);
+    api
+      .loadSongStems(song.id)
+      .then((info) => {
+        if (cancelled) return;
+        setStemsInfo(info);
+        const kinds = info.stems.length ? info.stems : stemsKey.split('|')[2]?.split(',') ?? [];
+        const nextMix = loadStoredMix(song.id, kinds);
+        setMix(nextMix);
+        void pushMixToEngine(nextMix, api.setStemGain, api.setStemMute, api.setStemSolo, kinds);
+        setLoadingStems(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStemsInfo(null);
+        setError(`No se pudieron cargar los stems en el motor: ${String(err)}`);
+        setLoadingStems(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stemsKey, song.id]);
+
+  /* Al salir de la práctica se detiene la reproducción de stems */
+  useEffect(() => {
+    return () => {
+      void api.stopStems().catch(() => undefined);
+    };
+  }, []);
+
+  async function ensureEngineAndPlay() {
+    const status = await api.audioStatus();
+    if (!status.running) {
+      const prefs = loadAudioPrefs();
+      // Asegura que el pedalboard guardado también suene si el motor se
+      // arranca desde Práctica sin haber abierto antes la vista Guitarra.
+      await api.setFxChain(toFxSpecs(loadStoredRig().nodes));
+      await api.setAudioGains(prefs.inputGain, prefs.masterGain);
+      await api.startAudio(prefs.input || undefined, prefs.output || undefined, prefs.inputGain, prefs.masterGain);
+    }
+    await api.playStems();
+  }
+
+  /* Inicializa alphaTab (synth del tab o media externa manejada por el motor nativo) */
+  useEffect(() => {
+    if (effectiveSource === 'stems' && !stemsInfo) {
+      setLoading(true);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError('');
     setTracks([]);
     setPlaying(false);
+    atPlayingRef.current = false;
     setTime(0);
     setDuration(0);
-    setSpeed(1);
-    setLooping(false);
     setTrackIndex(0);
+    lastPlayerPosRef.current = -1;
+    lastPlayerPlayingRef.current = null;
+    finishedPollsRef.current = 0;
 
     api
       .getTabData(song.id)
       .then(({ data }) => {
         if (cancelled || !hostRef.current) return;
-        const settings = createSettings();
+        const settings = createSettings(effectiveSource);
         (settings.player as any).scrollElement = scrollRef.current ?? 'html';
         const at = new alphaTab.AlphaTabApi(hostRef.current, settings);
         apiRef.current = at;
+
+        const externalDuration = stemsInfo?.durationMs ?? 0;
+        const attachExternalHandler = () => {
+          if (effectiveSource !== 'stems') return;
+          const inst = (at.player as any)?.instance;
+          if (!inst || inst.handler) return;
+          let tabWantsPlay = false;
+          inst.handler = {
+            backingTrackDuration: Math.max(1, externalDuration),
+            playbackRate: 1,
+            masterVolume: 1,
+            seekTo: (ms: number) => {
+              void api
+                .seekStems(ms)
+                .then(async () => {
+                  if (tabWantsPlay) await ensureEngineAndPlay();
+                })
+                .catch(() => undefined);
+            },
+            play: () => {
+              tabWantsPlay = true;
+              void ensureEngineAndPlay().catch((err) => {
+                tabWantsPlay = false;
+                onNotify(`No se pudo reproducir la canción: ${String(err)}`);
+                try {
+                  at.pause();
+                } catch {
+                  /* noop */
+                }
+              });
+            },
+            pause: () => {
+              tabWantsPlay = false;
+              void api.pauseStems().catch(() => undefined);
+            },
+          };
+        };
+        if (effectiveSource === 'stems') attachExternalHandler();
+
+        try {
+          at.playbackSpeed = effectiveSource === 'stems' ? 1 : speed;
+          at.isLooping = loopingRef.current;
+        } catch {
+          /* el reproductor aún no está listo */
+        }
 
         at.scoreLoaded.on((score: any) => {
           if (cancelled) return;
@@ -79,10 +291,13 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
           setDuration(Number(at.endTime) || 0);
           setLoading(false);
           if (list.length > 0) applySelectedTrack(at, score, 0);
+          if (effectiveSource === 'stems') attachExternalHandler();
         });
         at.playerStateChanged.on((e: any) => {
           const playingState = (alphaTab as any).synth?.PlayerState?.Playing ?? 1;
-          if (!cancelled) setPlaying(e.state === playingState);
+          const isPlaying = e.state === playingState;
+          atPlayingRef.current = isPlaying;
+          if (!cancelled) setPlaying(isPlaying);
         });
         at.playerPositionChanged.on((e: any) => {
           if (cancelled) return;
@@ -105,6 +320,7 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
 
     return () => {
       cancelled = true;
+      atPlayingRef.current = false;
       const at = apiRef.current;
       apiRef.current = null;
       scoreRef.current = null;
@@ -114,7 +330,54 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
         /* noop */
       }
     };
-  }, [song.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song.id, effectiveSource, stemsInfo?.durationMs]);
+
+  /* Sincroniza el cursor de alphaTab con la posición del motor nativo */
+  useEffect(() => {
+    if (effectiveSource !== 'stems' || !stemsInfo) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const info = await api.playerStatus();
+        if (cancelled) return;
+        const inst = (apiRef.current?.player as any)?.instance;
+        const out = inst?.output;
+        if (out && typeof out.updatePosition === 'function') {
+          const changed =
+            Math.abs(info.positionMs - lastPlayerPosRef.current) > 0.001 ||
+            info.playing !== lastPlayerPlayingRef.current;
+          if (changed) {
+            lastPlayerPosRef.current = info.positionMs;
+            lastPlayerPlayingRef.current = info.playing;
+            out.updatePosition(info.positionMs);
+          }
+          const atEnd = info.loaded && info.durationMs > 0 && info.positionMs >= info.durationMs - 1;
+          if (!info.playing && atEnd && atPlayingRef.current && !loopingRef.current) {
+            finishedPollsRef.current += 1;
+            if (finishedPollsRef.current >= 2) {
+              try {
+                apiRef.current?.pause();
+              } catch {
+                /* noop */
+              }
+            }
+          } else {
+            finishedPollsRef.current = 0;
+          }
+        }
+      } catch {
+        /* sin conexión con el motor: se reintenta */
+      }
+      if (!cancelled) timer = window.setTimeout(tick, 45);
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [effectiveSource, stemsInfo]);
 
   function selectTrack(idx: number) {
     setTrackIndex(idx);
@@ -139,9 +402,12 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
     }
     setTime(0);
     setPlaying(false);
+    atPlayingRef.current = false;
+    if (effectiveSource === 'stems') void api.stopStems().catch(() => undefined);
   }
 
   function handleSpeed(value: number) {
+    if (effectiveSource === 'stems') return;
     setSpeed(value);
     try {
       if (apiRef.current) apiRef.current.playbackSpeed = value;
@@ -152,6 +418,7 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
 
   function toggleLoop() {
     const next = !looping;
+    loopingRef.current = next;
     setLooping(next);
     try {
       if (apiRef.current) apiRef.current.isLooping = next;
@@ -160,7 +427,124 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
     }
   }
 
+  function seekToMs(ms: number) {
+    const at = apiRef.current;
+    if (!at) return;
+    const max = duration > 0 ? duration : ms;
+    const clamped = Math.max(0, Math.min(max, ms));
+    try {
+      at.timePosition = clamped;
+    } catch {
+      /* noop */
+    }
+  }
+
+  function chooseSource(src: PlaybackSource) {
+    if (src === effectiveSource) return;
+    setSourceChoice(src);
+    if (src === 'tab') {
+      void api.stopStems().catch(() => undefined);
+    } else {
+      setSpeed(1);
+    }
+  }
+
+  async function handleAudioFile(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    setAudioBusy(true);
+    setError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const info = await api.attachAudio(song.id, file.name, bytes);
+      setAudio(info);
+      setStems(EMPTY_STEMS);
+      setStemsInfo(null);
+      setMix({});
+      setSourceChoice(null);
+      await refreshStemStatus();
+      onNotify('Audio vinculado a la canción.');
+    } catch (err) {
+      setError(`No se pudo añadir el audio: ${String(err)}`);
+    } finally {
+      setAudioBusy(false);
+      if (audioInputRef.current) audioInputRef.current.value = '';
+    }
+  }
+
+  async function handleRemoveAudio() {
+    if (!window.confirm('¿Quitar el audio vinculado y los stems generados de esta canción?')) return;
+    setAudioBusy(true);
+    setError('');
+    try {
+      await api.removeAudio(song.id);
+      setAudio(null);
+      setStems(EMPTY_STEMS);
+      setStemsInfo(null);
+      setMix({});
+      setSourceChoice(null);
+      onNotify('Audio y stems eliminados.');
+    } catch (err) {
+      setError(`No se pudo quitar el audio: ${String(err)}`);
+    } finally {
+      setAudioBusy(false);
+    }
+  }
+
+  async function startSeparation() {
+    setError('');
+    try {
+      await api.startStemSeparation(song.id, model);
+      await refreshStemStatus();
+      onNotify('Separación de stems iniciada.');
+    } catch (err) {
+      setError(`No se pudo iniciar la separación: ${String(err)}`);
+    }
+  }
+
+  async function cancelSeparation() {
+    try {
+      await api.cancelStemSeparation(song.id);
+    } catch (err) {
+      onNotify(`No se pudo cancelar: ${String(err)}`);
+    }
+    await refreshStemStatus();
+  }
+
+  async function handleClearStems() {
+    if (!window.confirm('¿Borrar los stems generados? Podrás volver a separarlos cuando quieras.')) return;
+    setError('');
+    try {
+      await api.clearStems(song.id);
+      setStemsInfo(null);
+      setMix({});
+      setSourceChoice(null);
+      await refreshStemStatus();
+      onNotify('Stems eliminados.');
+    } catch (err) {
+      setError(`No se pudieron borrar los stems: ${String(err)}`);
+    }
+  }
+
+  function updateMix(next: StemMixState) {
+    setMix(next);
+    storeMix(song.id, next);
+    void pushMixToEngine(next, api.setStemGain, api.setStemMute, api.setStemSolo);
+  }
+
+  function changeStem(kind: string, patch: Partial<StemMix>) {
+    const current = mix[kind] ?? { gain: 1, muted: false, solo: false };
+    updateMix({ ...mix, [kind]: { ...current, ...patch } });
+  }
+
+  function setPreset(preset: MixPreset) {
+    updateMix(applyMixPreset(mix, preset));
+  }
+
   const progress = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
+  const anySolo = Object.values(mix).some((m) => m.solo);
+  const guitarMuted = Boolean(mix.guitar?.muted) && !anySolo;
+  const guitarOnly = Boolean(mix.guitar?.solo);
 
   return (
     <div className="view-inner wide">
@@ -169,7 +553,13 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Biblioteca</button>
           <span className="eyebrow">Práctica</span>
           <h1>{song.title}</h1>
-          <p className="subtitle">{song.artist || 'Artista desconocido'} · tab .{song.tabFormat} · render y sonido con alphaTab</p>
+          <p className="subtitle">
+            {song.artist || 'Artista desconocido'} · tab .{song.tabFormat} ·{' '}
+            {stemsReady ? 'stems separados en este equipo' : 'render y sonido con alphaTab'}
+          </p>
+        </div>
+        <div className="head-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRig}>Pedalboard →</button>
         </div>
       </header>
 
@@ -187,35 +577,284 @@ export default function PracticeView({ song, onBack, onNotify }: Props) {
 
       {error && <div className="banner-error" role="alert">{error}</div>}
 
-      <div className="card viewer">
-        {loading && <div className="viewer-loading">Cargando tablatura…</div>}
-        <div className="tab-scroll" ref={scrollRef}>
-          <div ref={hostRef} className="alpha-host" />
-        </div>
-      </div>
+      <div className="practice-layout">
+        <div className="practice-main">
+          <div className="card viewer">
+            {loading && <div className="viewer-loading">Cargando tablatura…</div>}
+            <div className="tab-scroll" ref={scrollRef}>
+              <div ref={hostRef} className="alpha-host" />
+            </div>
+          </div>
 
-      <div className="card transport" aria-label="Controles de reproducción">
-        <div className="transport-row">
-          <div className="transport-buttons">
-            <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>
-            <button type="button" className="btn btn-primary btn-play" onClick={togglePlay} aria-label={playing ? 'Pausar' : 'Reproducir'}>
-              {playing ? '❚❚' : '▶'}
-            </button>
-            <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>Bucle</button>
-          </div>
-          <div className="seek-wrap">
-            <div className="time-row"><strong>{formatMs(time)}</strong> / {formatMs(duration)}</div>
-            <div className="progress-line" aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
+          <div className="card transport" aria-label="Controles de reproducción">
+            <div className="transport-row">
+              <div className="transport-buttons">
+                <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>
+                <button type="button" className="btn btn-primary btn-play" onClick={togglePlay} aria-label={playing ? 'Pausar' : 'Reproducir'}>
+                  {playing ? '❚❚' : '▶'}
+                </button>
+                <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>Bucle</button>
+              </div>
+              <div className="seek-wrap">
+                <div className="time-row">
+                  <strong>{formatMs(time)}</strong> / {formatMs(duration)}
+                  {effectiveSource === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
+                </div>
+                <div
+                  className="progress-line seek-line"
+                  role="slider"
+                  tabIndex={0}
+                  aria-label="Posición de reproducción"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration)}
+                  aria-valuenow={Math.round(time)}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (rect.width > 0 && duration > 0) {
+                      seekToMs(((e.clientX - rect.left) / rect.width) * duration);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      seekToMs(time + (e.key === 'ArrowRight' ? 1 : -1) * 5000);
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      seekToMs(0);
+                    }
+                  }}
+                >
+                  <span style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+            </div>
+            <div className="transport-row transport-row-2">
+              <label className="speed-wrap">
+                Velocidad
+                <input
+                  type="range"
+                  min="0.5"
+                  max="1.25"
+                  step="0.05"
+                  value={effectiveSource === 'stems' ? 1 : speed}
+                  disabled={effectiveSource === 'stems'}
+                  onChange={(e) => handleSpeed(Number(e.target.value))}
+                />
+                <output>{effectiveSource === 'stems' ? '1.00×' : `${speed.toFixed(2)}×`}</output>
+              </label>
+              <span className="hint">
+                {effectiveSource === 'stems'
+                  ? 'Los stems suenan con el motor nativo; tu guitarra pasa por el pedalboard en la misma mezcla. El time-stretch sin cambiar el tono llegará después.'
+                  : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
+              </span>
+            </div>
           </div>
         </div>
-        <div className="transport-row transport-row-2">
-          <label className="speed-wrap">
-            Velocidad
-            <input type="range" min="0.5" max="1.25" step="0.05" value={speed} onChange={(e) => handleSpeed(Number(e.target.value))} />
-            <output>{speed.toFixed(2)}×</output>
-          </label>
-          <span className="hint">Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.</span>
-        </div>
+
+        <aside className="card stems-panel" aria-label="Audio y stems de la canción">
+          <div className="stems-head">
+            <h2>Canción y stems</h2>
+            {stemsReady && <span className="dot-on" aria-label="Stems listos" />}
+          </div>
+
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept={AUDIO_ACCEPT}
+            hidden
+            onChange={(e) => void handleAudioFile(e.target.files)}
+          />
+
+          {!audio ? (
+            <div className="stems-empty">
+              <p className="hint">
+                Añade el audio original de la canción (MP3, FLAC, WAV, OGG, M4A) para separarlo en pistas y tocar encima sin la guitarra original.
+              </p>
+              <button type="button" className="btn btn-primary btn-sm" disabled={audioBusy} onClick={() => audioInputRef.current?.click()}>
+                {audioBusy ? 'Procesando audio…' : '+ Añadir audio'}
+              </button>
+              <p className="hint">El audio se guarda solo en este equipo; nada se sube a internet.</p>
+            </div>
+          ) : (
+            <>
+              <div className="audio-file">
+                <div className="audio-file-meta">
+                  <strong title={audio.fileName}>{audio.fileName}</strong>
+                  <small>{formatMs(audio.durationMs)} · {(audio.sampleRate / 1000).toFixed(1)} kHz · WAV de trabajo estéreo</small>
+                </div>
+                <div className="audio-file-actions">
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={audioBusy || stems.status === 'processing'} onClick={() => audioInputRef.current?.click()}>
+                    Cambiar
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={audioBusy || stems.status === 'processing'} onClick={() => void handleRemoveAudio()}>
+                    Quitar
+                  </button>
+                </div>
+              </div>
+
+              {stems.status === 'processing' && (
+                <section className="stem-progress" aria-label="Progreso de separación">
+                  <p className="stem-stage">
+                    <strong>{stems.stage || 'Separando pistas…'}</strong>
+                    <span>{Math.round(stems.pct)} %</span>
+                  </p>
+                  <progress max={100} value={stems.pct} aria-label="Progreso de separación de stems" />
+                  <div className="stem-progress-foot">
+                    <span className="hint">Lleva {elapsedSec} s · modelo {formatModelName(stems.modelId ?? model)}</span>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void cancelSeparation()}>Cancelar</button>
+                  </div>
+                </section>
+              )}
+
+              {stems.status === 'error' && (
+                <div className="stem-error" role="alert">
+                  <strong>No se pudo separar</strong>
+                  <p>{stems.error || 'Error desconocido del worker.'}</p>
+                </div>
+              )}
+
+              {stemsReady && (
+                <section className="stems-mixer" aria-label="Mezcla de stems">
+                  <p className="stem-ready-line">
+                    <span className="dot-on" aria-hidden="true" /> Separado en este equipo · {formatModelName(stems.modelId ?? model)}
+                  </p>
+
+                  <div className="source-switch" role="group" aria-label="Fuente de sonido">
+                    <span className="tool-label">Fuente</span>
+                    <div className="segmented">
+                      <button
+                        type="button"
+                        aria-pressed={effectiveSource === 'stems'}
+                        disabled={!stemsInfo}
+                        onClick={() => chooseSource('stems')}
+                      >
+                        Stems
+                      </button>
+                      <button type="button" aria-pressed={effectiveSource === 'tab'} onClick={() => chooseSource('tab')}>
+                        Tab (MIDI)
+                      </button>
+                    </div>
+                  </div>
+
+                  {loadingStems && <p className="hint">Cargando stems en el motor…</p>}
+
+                  {stemsInfo && (
+                    <>
+                      <div className="mix-presets" role="group" aria-label="Modos rápidos de mezcla">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-pressed={guitarMuted}
+                          disabled={!hasGuitarStem}
+                          title={hasGuitarStem ? 'Silencia la guitarra original para tocar tú' : 'El modelo rápido no separa la guitarra; usa Equilibrado'}
+                          onClick={() => setPreset('no-guitar')}
+                        >
+                          Sin guitarra
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-pressed={guitarOnly}
+                          disabled={!hasGuitarStem}
+                          title={hasGuitarStem ? 'Aísla la guitarra original para estudiarla' : 'El modelo rápido no separa la guitarra; usa Equilibrado'}
+                          onClick={() => setPreset('guitar-only')}
+                        >
+                          Solo guitarra
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreset('all')}>
+                          Todo
+                        </button>
+                      </div>
+                      {!hasGuitarStem && (
+                        <p className="hint">Este modelo junta la guitarra en «Otros». Usa Equilibrado para poder silenciarla por separado.</p>
+                      )}
+
+                      <ul className="stem-rows">
+                        {stemKinds.map((kind) => {
+                          const label = stemLabel(kind);
+                          const item = mix[kind] ?? { gain: 1, muted: false, solo: false };
+                          const audible = anySolo ? item.solo : !item.muted;
+                          return (
+                            <li key={kind} className={`stem-row ${audible ? '' : 'is-off'} ${item.solo ? 'is-solo' : ''}`}>
+                              <div className="stem-row-top">
+                                <strong>{label}</strong>
+                                <div className="stem-toggles">
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    aria-label={`Silenciar ${label}`}
+                                    aria-pressed={item.muted}
+                                    onClick={() => changeStem(kind, { muted: !item.muted })}
+                                  >
+                                    M
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    aria-label={`Solo ${label}`}
+                                    aria-pressed={item.solo}
+                                    onClick={() => changeStem(kind, { solo: !item.solo })}
+                                  >
+                                    S
+                                  </button>
+                                </div>
+                              </div>
+                              <input
+                                type="range"
+                                min="0"
+                                max="1"
+                                step="0.01"
+                                value={item.gain}
+                                aria-label={`Volumen de ${label}`}
+                                onChange={(e) => changeStem(kind, { gain: Number(e.target.value) })}
+                              />
+                              {kind === 'guitar' && !audible && (
+                                <span className="stem-note">Fuera — suena tu guitarra</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+
+                      <div className="stems-foot">
+                        <span className="hint">
+                          {effectiveSource === 'stems'
+                            ? 'Pulsa ▶ para escuchar. El motor de audio se inicia solo si estaba detenido.'
+                            : 'Fuente Tab (MIDI): se sintetiza el tab con SoundFont.'}
+                        </span>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleClearStems()}>
+                          Borrar stems
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
+
+              {stems.status !== 'processing' && stems.status !== 'ready' && (
+                <section className="stem-setup" aria-label="Separar pistas">
+                  {stems.status === 'cancelled' && <p className="hint">Separación cancelada.</p>}
+                  <label className="field">
+                    <span>Modelo de separación</span>
+                    <select className="select" value={model} onChange={(e) => setModel(e.target.value)} disabled={audioBusy}>
+                      {STEM_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="hint">{modelDef.description}</p>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={audioBusy} onClick={() => void startSeparation()}>
+                    {stems.status === 'error' ? 'Reintentar separación' : 'Separar pistas'}
+                  </button>
+                  <p className="hint">
+                    La primera vez se descarga el modelo (necesita internet). La inferencia corre en este equipo y usa CUDA si está disponible.
+                  </p>
+                  <p className="hint license-note">{modelDef.license}</p>
+                </section>
+              )}
+            </>
+          )}
+        </aside>
       </div>
     </div>
   );

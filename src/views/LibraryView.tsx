@@ -52,7 +52,7 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
   }
 
   async function handleDelete(song: Song) {
-    if (!window.confirm(`¿Eliminar «${song.title}» de tu biblioteca? Se borrará el tab copiado en este equipo.`)) return;
+    if (!window.confirm(`¿Eliminar «${song.title}» de tu biblioteca? Se borrarán el tab, el audio vinculado y los stems generados en este equipo.`)) return;
     try {
       await api.deleteSong(song.id);
       await onRefresh();
@@ -103,6 +103,13 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
                 <p className="song-artist">{song.artist || 'Artista desconocido'}</p>
                 <div className="chips">
                   {song.tracks.map((t) => <span key={t.id} className="chip">{instrumentLabel(t.instrument)}</span>)}
+                  {song.hasStems ? (
+                    <span className="chip chip-ok">Stems listos</span>
+                  ) : song.hasAudio ? (
+                    <span className="chip chip-info">Con audio</span>
+                  ) : (
+                    <span className="chip">Solo tab</span>
+                  )}
                 </div>
                 <div className="song-actions">
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>Practicar</button>

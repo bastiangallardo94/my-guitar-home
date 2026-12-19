@@ -1,0 +1,41 @@
+export interface AudioPrefs {
+  input: string;
+  output: string;
+  /** Ganancia de entrada 0–2 (1 = 100 %). */
+  inputGain: number;
+  /** Volumen general 0–1 (0.75 = 75 %). */
+  masterGain: number;
+}
+
+const KEY = 'mgh.audio.v1';
+
+const DEFAULTS: AudioPrefs = {
+  input: '',
+  output: '',
+  inputGain: 1,
+  masterGain: 0.75,
+};
+
+export function loadAudioPrefs(): AudioPrefs {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return { ...DEFAULTS };
+    const parsed = JSON.parse(raw) as Partial<AudioPrefs>;
+    return {
+      input: typeof parsed.input === 'string' ? parsed.input : '',
+      output: typeof parsed.output === 'string' ? parsed.output : '',
+      inputGain: Number.isFinite(parsed.inputGain) ? Math.min(2, Math.max(0, Number(parsed.inputGain))) : DEFAULTS.inputGain,
+      masterGain: Number.isFinite(parsed.masterGain) ? Math.min(1, Math.max(0, Number(parsed.masterGain))) : DEFAULTS.masterGain,
+    };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function storeAudioPrefs(prefs: AudioPrefs): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
