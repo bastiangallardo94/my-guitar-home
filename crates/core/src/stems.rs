@@ -496,8 +496,7 @@ fn cleanup_stale_staging(data_dir: &Path) {
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(".work-")
-                && entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            if name.starts_with(".work-") && entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
             {
                 let _ = fs::remove_dir_all(entry.path());
             }

@@ -10,7 +10,7 @@ import {
   loadStoredRig,
   loadUserPresets,
   nodesFromAnyPreset,
-  storeRig,
+  storeRigSoon,
   themeForAnyPreset,
   toFxSpecs,
   type PedalThemeId,
@@ -39,7 +39,7 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   const selected = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
 
   useEffect(() => {
-    storeRig({ presetName, nodes, theme });
+    storeRigSoon({ presetName, nodes, theme });
   }, [presetName, nodes, theme]);
 
   useEffect(() => {

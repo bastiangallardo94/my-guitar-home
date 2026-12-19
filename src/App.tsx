@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api, isTauri } from './api';
 import { useI18n } from './lib/i18n';
 import LibraryView from './views/LibraryView';
-import PracticeView from './views/PracticeView';
-import RigView from './views/RigView';
-import SearchView from './views/SearchView';
-import SettingsView from './views/SettingsView';
 import type { Song } from './types';
+
+// Vistas cargadas bajo demanda: la biblioteca inicial no descarga alphaTab ni
+// el resto de la app hasta que se necesita cada vista.
+const PracticeView = lazy(() => import('./views/PracticeView'));
+const RigView = lazy(() => import('./views/RigView'));
+const SearchView = lazy(() => import('./views/SearchView'));
+const SettingsView = lazy(() => import('./views/SettingsView'));
 
 type View = 'buscar' | 'biblioteca' | 'practica' | 'guitarra' | 'ajustes';
 
@@ -115,35 +118,37 @@ export default function App() {
       <main className="main" id="main" tabIndex={-1}>
         {error && view === 'biblioteca' && <div className="global-error" role="alert">{t(error)}</div>}
 
-        {view === 'buscar' && <SearchView songs={songs} onPractice={openSong} onNotify={notify} />}
-        {view === 'biblioteca' && (
-          <LibraryView songs={songs} loading={loading} error="" onRefresh={refreshSongs} onPractice={openSong} onNotify={notify} />
-        )}
-        {view === 'practica' && (
-          practiceSong ? (
-            <PracticeView
-              key={practiceSong.id}
-              song={practiceSong}
-              onBack={() => {
-                setView('biblioteca');
-                void refreshSongs();
-              }}
-              onOpenRig={() => setView('guitarra')}
-              onNotify={notify}
-            />
-          ) : (
-            <div className="view-inner">
-              <div className="empty-state card">
-                <span className="empty-ic" aria-hidden="true">♪</span>
-                <h2>{t('Elige una canción para practicar')}</h2>
-                <p>{t('Tu biblioteca está vacía. Importa una tab para empezar.')}</p>
-                <button type="button" className="btn btn-primary" onClick={() => setView('biblioteca')}>{t('Ir a Biblioteca')}</button>
+        <Suspense fallback={<div className="empty-state">{t('Cargando…')}</div>}>
+          {view === 'buscar' && <SearchView songs={songs} onPractice={openSong} onNotify={notify} />}
+          {view === 'biblioteca' && (
+            <LibraryView songs={songs} loading={loading} error="" onRefresh={refreshSongs} onPractice={openSong} onNotify={notify} />
+          )}
+          {view === 'practica' && (
+            practiceSong ? (
+              <PracticeView
+                key={practiceSong.id}
+                song={practiceSong}
+                onBack={() => {
+                  setView('biblioteca');
+                  void refreshSongs();
+                }}
+                onOpenRig={() => setView('guitarra')}
+                onNotify={notify}
+              />
+            ) : (
+              <div className="view-inner">
+                <div className="empty-state card">
+                  <span className="empty-ic" aria-hidden="true">♪</span>
+                  <h2>{t('Elige una canción para practicar')}</h2>
+                  <p>{t('Tu biblioteca está vacía. Importa una tab para empezar.')}</p>
+                  <button type="button" className="btn btn-primary" onClick={() => setView('biblioteca')}>{t('Ir a Biblioteca')}</button>
+                </div>
               </div>
-            </div>
-          )
-        )}
-        {view === 'guitarra' && <RigView onNotify={notify} currentSong={currentSong} />}
-        {view === 'ajustes' && <SettingsView onNotify={notify} />}
+            )
+          )}
+          {view === 'guitarra' && <RigView onNotify={notify} currentSong={currentSong} />}
+          {view === 'ajustes' && <SettingsView onNotify={notify} />}
+        </Suspense>
       </main>
 
       {toast && (

@@ -10,8 +10,8 @@ use cpal::{Device, SampleFormat, StreamConfig, SupportedStreamConfig};
 pub use mgh_dsp::FxNodeSpec;
 use mgh_dsp::{load_ir_extra, load_nam_extra, EffectKind, ExtraData, FxChain, PreparedNode};
 use player::{
-    load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls, StemSet,
-    MAX_RENDER_CHUNK,
+    clamp_speed, load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls,
+    StemSet, StretchBank, MAX_RENDER_CHUNK,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 pub use tuner::TunerStatus;
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -173,7 +173,10 @@ pub struct AudioEngine {
     player_playing: Arc<AtomicBool>,
     tuner_status: Arc<Mutex<TunerStatus>>,
     tuner_stop: Arc<AtomicBool>,
+    tuner_enabled: Arc<AtomicBool>,
     tuner_join: Mutex<Option<JoinHandle<()>>>,
+    /// Indica si el motor actual ya tiene un StretchBank instalado.
+    stretch_prepared: Arc<AtomicBool>,
 }
 
 impl Default for AudioEngine {
@@ -271,6 +274,7 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
     meter: Arc<AtomicU32>,
     gain: Arc<AtomicU32>,
     mut tuner_tx: Producer<f32>,
+    tuner_enabled: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let channels = config.channels.max(1) as usize;
     let err_meter = Arc::clone(&meter);
@@ -278,10 +282,13 @@ fn build_input_stream<T: InSample + cpal::SizedSample>(
         config,
         move |data: &[T], _| {
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
+            let tuner_on = tuner_enabled.load(Ordering::Relaxed);
             let mut peak = 0f32;
             for frame in data.chunks(channels) {
                 let raw = frame[0].to_f32();
-                let _ = tuner_tx.push(raw.clamp(-4.0, 4.0));
+                if tuner_on {
+                    let _ = tuner_tx.push(raw.clamp(-4.0, 4.0));
+                }
                 let sample = raw * g;
                 peak = peak.max(sample.abs());
                 let _ = producer.push(sample.clamp(-4.0, 4.0));
@@ -428,7 +435,9 @@ impl AudioEngine {
             player_playing: Arc::new(AtomicBool::new(false)),
             tuner_status: Arc::new(Mutex::new(TunerStatus::default())),
             tuner_stop: Arc::new(AtomicBool::new(false)),
+            tuner_enabled: Arc::new(AtomicBool::new(false)),
             tuner_join: Mutex::new(None),
+            stretch_prepared: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -482,6 +491,17 @@ impl AudioEngine {
             .unwrap_or_default()
     }
 
+    /// Activa o pausa el afinador. Desactivado no se copian muestras al anillo
+    /// del afinador ni se ejecuta YIN, ahorrando CPU cuando no se ve Guitarra.
+    pub fn set_tuner_enabled(&self, enabled: bool) {
+        self.tuner_enabled.store(enabled, Ordering::SeqCst);
+        if !enabled {
+            if let Ok(mut status) = self.tuner_status.lock() {
+                *status = TunerStatus::default();
+            }
+        }
+    }
+
     pub fn set_gains(&self, input_gain: f32, master_gain: f32) {
         let ig = if input_gain.is_finite() {
             input_gain.clamp(0.0, 4.0)
@@ -530,12 +550,24 @@ impl AudioEngine {
     }
 
     pub fn clear_stems(&self) {
-        if let Ok(mut guard) = self.player_set.lock() {
-            *guard = None;
-        }
+        let old = self
+            .player_set
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
         self.player_playing.store(false, Ordering::Relaxed);
         self.player_pos_ms.store(0f64.to_bits(), Ordering::Relaxed);
         self.send_player_command(PlayerCommand::SetStems(None));
+        self.drain_player_recycle();
+        if let Some(old) = old {
+            // Espera brevemente a que el callback libere su Arc para que los
+            // WAV mmap puedan borrarse de inmediato (relevante en Windows).
+            let deadline = Instant::now() + Duration::from_millis(100);
+            while Arc::strong_count(&old) > 1 && Instant::now() < deadline {
+                self.drain_player_recycle();
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
         self.drain_player_recycle();
     }
 
@@ -633,7 +665,25 @@ impl AudioEngine {
         }
         let clamped = speed.clamp(0.5, 1.5);
         self.stem_speed.store(clamped.to_bits(), Ordering::Relaxed);
+        self.ensure_stretch_for_speed(clamped);
         Ok(())
+    }
+
+    /// Preconstruye el banco de Signalsmith Stretch en el hilo de control la
+    /// primera vez que se pide velocidad ≠ 1×, para no asignar en el callback.
+    fn ensure_stretch_for_speed(&self, speed: f32) {
+        if (clamp_speed(speed) - 1.0).abs() < 1e-4 {
+            return;
+        }
+        let (running, sample_rate) = match self.info.lock() {
+            Ok(info) => (info.running, info.sample_rate.unwrap_or(44100)),
+            Err(_) => return,
+        };
+        if !running || self.stretch_prepared.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let bank = StretchBank::new(sample_rate);
+        self.send_player_command(PlayerCommand::SetStretch(Some(Box::new(bank))));
     }
 
     pub fn stop_processing(&self) {
@@ -699,6 +749,14 @@ impl AudioEngine {
         }
     }
 
+    /// Ids de los nodos presentes ahora mismo en la cadena activa.
+    pub fn active_fx_node_ids(&self) -> Vec<String> {
+        self.store
+            .lock()
+            .map(|store| store.specs.iter().map(|s| s.id.clone()).collect())
+            .unwrap_or_default()
+    }
+
     pub fn set_fx_chain(&self, specs: &[FxNodeSpec]) -> Result<(), String> {
         let (normalized, handles) = normalize_chain(specs)?;
         let prepared = {
@@ -717,14 +775,37 @@ impl AudioEngine {
         Ok(())
     }
 
-    pub fn load_nam_model(
+    /// Carga un modelo NAM en el store de extras sin reconstruir aún la cadena.
+    /// Útil para la carga perezosa: el llamador aplica luego `set_fx_chain` una vez.
+    pub fn preload_nam_model(
         &self,
         node_id: &str,
         file_name: &str,
         bytes: &[u8],
     ) -> Result<LoadedExtra, String> {
         let extra = load_nam_extra(bytes, file_name)?;
-        self.store_extra(node_id, extra)
+        self.insert_extra(node_id, extra)
+    }
+
+    pub fn preload_ir_model(
+        &self,
+        node_id: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<LoadedExtra, String> {
+        let extra = load_ir_extra(bytes, file_name)?;
+        self.insert_extra(node_id, extra)
+    }
+
+    pub fn load_nam_model(
+        &self,
+        node_id: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<LoadedExtra, String> {
+        let info = self.preload_nam_model(node_id, file_name, bytes)?;
+        self.refresh_fx_chain()?;
+        Ok(info)
     }
 
     pub fn load_ir_model(
@@ -733,11 +814,12 @@ impl AudioEngine {
         file_name: &str,
         bytes: &[u8],
     ) -> Result<LoadedExtra, String> {
-        let extra = load_ir_extra(bytes, file_name)?;
-        self.store_extra(node_id, extra)
+        let info = self.preload_ir_model(node_id, file_name, bytes)?;
+        self.refresh_fx_chain()?;
+        Ok(info)
     }
 
-    fn store_extra(&self, node_id: &str, extra: Arc<ExtraData>) -> Result<LoadedExtra, String> {
+    fn insert_extra(&self, node_id: &str, extra: Arc<ExtraData>) -> Result<LoadedExtra, String> {
         let info = LoadedExtra {
             id: node_id.to_string(),
             kind: extra.kind_str().to_string(),
@@ -745,16 +827,24 @@ impl AudioEngine {
             name: extra.name().to_string(),
             detail: extra.detail().to_string(),
         };
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+        store.extras.insert(node_id.to_string(), extra);
+        Ok(info)
+    }
+
+    fn refresh_fx_chain(&self) -> Result<(), String> {
         let prepared = {
-            let mut store = self
+            let store = self
                 .store
                 .lock()
                 .map_err(|_| "Estado de efectos bloqueado".to_string())?;
-            store.extras.insert(node_id.to_string(), extra);
             prepared_nodes(&store)
         };
         self.push_chain_to_engine(prepared);
-        Ok(info)
+        Ok(())
     }
 
     pub fn clear_fx_extra(&self, node_id: &str) -> Result<(), String> {
@@ -836,6 +926,8 @@ impl AudioEngine {
             prepared_nodes(&store)
         };
 
+        self.stretch_prepared.store(false, Ordering::SeqCst);
+        let stretch_prepared = Arc::clone(&self.stretch_prepared);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<EngineInfo, String>>(1);
         let (chain_tx, chain_rx) = RingBuffer::<FxChain>::new(8);
@@ -851,6 +943,7 @@ impl AudioEngine {
         }
         let initial_stems = self.player_set.lock().ok().and_then(|g| g.clone());
         let stem_controls = Arc::clone(&self.stem_controls);
+        let tuner_enabled_for_stream = Arc::clone(&self.tuner_enabled);
         let stem_speed = Arc::clone(&self.stem_speed);
         let player_playing = Arc::clone(&self.player_playing);
         let player_pos_ms = Arc::clone(&self.player_pos_ms);
@@ -894,12 +987,19 @@ impl AudioEngine {
                     let sr = in_rate as f32;
                     let initial_chain = FxChain::new(prepared, sr);
                     let (audio_tx, audio_rx) = RingBuffer::<f32>::new(8192);
+                    let initial_speed =
+                        clamp_speed(f32::from_bits(stem_speed.load(Ordering::Relaxed)));
+                    let initial_stretch = if (initial_speed - 1.0).abs() >= 1e-4 {
+                        stretch_prepared.store(true, Ordering::SeqCst);
+                        Some(Box::new(StretchBank::new(in_rate)))
+                    } else {
+                        None
+                    };
+                    let mut player_runtime =
+                        PlayerRuntime::new(initial_stems, in_rate, Arc::clone(&stem_speed));
+                    player_runtime.set_stretch(initial_stretch);
                     let output_player = OutputPlayer {
-                        runtime: PlayerRuntime::new(
-                            initial_stems,
-                            in_rate,
-                            Arc::clone(&stem_speed),
-                        ),
+                        runtime: player_runtime,
                         cmd_rx: player_cmd_rx,
                         recycle_tx: player_recycle_tx,
                         controls: Arc::clone(&stem_controls),
@@ -917,6 +1017,7 @@ impl AudioEngine {
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
                             tuner_tx,
+                            Arc::clone(&tuner_enabled_for_stream),
                         ),
                         SampleFormat::I16 => build_input_stream::<i16>(
                             &in_device,
@@ -925,6 +1026,7 @@ impl AudioEngine {
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
                             tuner_tx,
+                            Arc::clone(&tuner_enabled_for_stream),
                         ),
                         SampleFormat::U16 => build_input_stream::<u16>(
                             &in_device,
@@ -933,6 +1035,7 @@ impl AudioEngine {
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
                             tuner_tx,
+                            Arc::clone(&tuner_enabled_for_stream),
                         ),
                         SampleFormat::I32 => build_input_stream::<i32>(
                             &in_device,
@@ -941,6 +1044,7 @@ impl AudioEngine {
                             Arc::clone(&meter_in),
                             Arc::clone(&gain_in),
                             tuner_tx,
+                            Arc::clone(&tuner_enabled_for_stream),
                         ),
                         other => {
                             let _ = (audio_tx, tuner_tx);
@@ -1075,14 +1179,23 @@ impl AudioEngine {
                 let tuner_stop = Arc::clone(&self.tuner_stop);
                 let mut tuner_rx = tuner_rx;
                 let tuner_sr = Arc::clone(&tuner_sr);
+                let tuner_enabled = Arc::clone(&self.tuner_enabled);
                 let handle = thread::Builder::new()
                     .name("mgh-tuner".into())
                     .spawn(move || {
                         let mut buf: Vec<f32> = Vec::with_capacity(8192);
+                        let mut analyzer = tuner::PitchAnalyzer::new();
                         let mut since_analysis = 0usize;
                         loop {
                             if tuner_stop.load(Ordering::SeqCst) {
                                 break;
+                            }
+                            if !tuner_enabled.load(Ordering::Relaxed) {
+                                while tuner_rx.pop().is_ok() {}
+                                buf.clear();
+                                since_analysis = 0;
+                                thread::sleep(Duration::from_millis(50));
+                                continue;
                             }
                             let mut got = 0usize;
                             while let Ok(s) = tuner_rx.pop() {
@@ -1100,7 +1213,7 @@ impl AudioEngine {
                             if buf.len() >= 4096 && since_analysis >= 2048 {
                                 let sr = tuner_sr.load(Ordering::SeqCst);
                                 let sr = if sr == 0 { 44100 } else { sr };
-                                let st = tuner::analyze_pitch(&buf, sr);
+                                let st = analyzer.analyze(&buf, sr);
                                 if let Ok(mut guard) = tuner_status.lock() {
                                     *guard = st;
                                 }

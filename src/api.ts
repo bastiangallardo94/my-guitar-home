@@ -1,14 +1,37 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, TabData, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
+import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, StorageUsage, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export const api = {
   listSongs: () => invoke<Song[]>('list_songs'),
-  importTab: (input: ImportTabInput) => invoke<Song>('import_tab', { input }),
-  getTabData: (id: string) => invoke<TabData>('get_tab_data', { id }),
+  importTab: (input: ImportTabInput & { data: Uint8Array }) =>
+    invoke<Song>('import_tab', input.data, {
+      headers: {
+        'x-tab-meta': encodeURIComponent(
+          JSON.stringify({
+            fileName: input.fileName,
+            title: input.title,
+            artist: input.artist,
+            tracks: input.tracks,
+          }),
+        ),
+      },
+    }),
+  getTabData: async (id: string): Promise<Uint8Array> => {
+    const raw = await invoke<ArrayBuffer | Uint8Array | number[]>('get_tab_data', { id });
+    if (raw instanceof Uint8Array) return raw;
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    return new Uint8Array(raw);
+  },
+  getSoundFont: async (): Promise<Uint8Array> => {
+    const raw = await invoke<ArrayBuffer | Uint8Array | number[]>('get_soundfont');
+    if (raw instanceof Uint8Array) return raw;
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    return new Uint8Array(raw);
+  },
   deleteSong: (id: string) => invoke<void>('delete_song', { id }),
   searchCatalog: (query: string, inst?: string, difficulty?: number) =>
     invoke<CatalogSong[]>('search_catalog', { query, inst: inst ?? null, difficulty: difficulty ?? null }),
@@ -19,8 +42,18 @@ export const api = {
   audioStatus: () => invoke<EngineInfo>('audio_status'),
   audioLevels: () => invoke<Levels>('audio_levels'),
   audioMeters: () => invoke<{ levels: Levels; tuner: TunerStatus }>('audio_meters'),
+  setTunerEnabled: (enabled: boolean) => invoke<void>('set_tuner_enabled', { enabled }),
   setAudioGains: (inputGain: number, masterGain: number) => invoke<void>('set_audio_gains', { inputGain, masterGain }),
-  setFxChain: (nodes: FxNodeSpec[]) => invoke<void>('set_fx_chain', { nodes }),
+  setFxChain: async (nodes: FxNodeSpec[]) => {
+    // Carga perezosa: precarga modelos NAM/IR guardados solo si la cadena los usa.
+    const modelIds = nodes
+      .filter((n) => n.type === 'nam' || n.type === 'ir')
+      .map((n) => n.id);
+    if (modelIds.length) {
+      await invoke<void>('preload_fx_models', { nodeIds: modelIds }).catch(() => undefined);
+    }
+    return invoke<void>('set_fx_chain', { nodes });
+  },
   setFxParam: (id: string, key: string, value: number) => invoke<void>('set_fx_param', { id, key, value }),
   setFxBypass: (id: string, enabled: boolean) => invoke<void>('set_fx_bypass', { id, enabled }),
   getAudioInfo: (songId: string) => invoke<AudioInfo | null>('get_audio_info', { songId }),
@@ -71,6 +104,8 @@ export const api = {
     format: string,
     path: string,
   ) => invoke<ExportResult>('export_backing', { songId, mix, format, path }),
+  storageUsage: () => invoke<StorageUsage>('storage_usage'),
+  clearSynthCache: () => invoke<number>('clear_synth_cache'),
   appInfo: () => invoke<AppInfo>('app_info'),
   openExternal: (url: string) => openUrl(url),
 };

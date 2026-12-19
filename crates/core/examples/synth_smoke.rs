@@ -5,7 +5,7 @@ fn main() {
     let midi_path = args.first().expect("archivo .mid");
     let out_path = args.get(1).expect("salida .wav");
     let sf = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../public/soundfont/sonivox.sf2");
+        .join("../../resources/soundfont/sonivox.sf2");
     let midi = std::fs::read(midi_path).expect("leer midi");
     let out = std::path::PathBuf::from(out_path);
     let _ = std::fs::remove_file(&out);

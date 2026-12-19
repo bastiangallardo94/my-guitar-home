@@ -11,3 +11,4 @@ mgh-dsp = { path = "../dsp" }
 rtrb = "0.3"
 hound = "3.5"
 signalsmith-stretch = "0.1.3"
+memmap2 = "0.9"

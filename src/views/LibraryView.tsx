@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { formatPracticeTime } from '../lib/practiceTools';
 import { initials, instrumentLabel, normalizeInstrument } from '../lib/format';
-import { parseTabMetadata } from '../lib/alpha';
+import type { ParsedTab } from '../lib/alpha';
 import { findAnyPreset, loadUserPresets, presetForSong } from '../lib/rig';
 import { useI18n } from '../lib/i18n';
 import type { PracticeStats, Song } from '../types';
@@ -47,8 +47,10 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
     for (const file of Array.from(files)) {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        let meta = { title: file.name.replace(/\.[^.]+$/, ''), artist: '', tracks: [] as ReturnType<typeof parseTabMetadata>['tracks'] };
+        // alphaTab se carga bajo demanda: solo al importar o abrir Práctica.
+        let meta: ParsedTab = { title: file.name.replace(/\.[^.]+$/, ''), artist: '', tracks: [] };
         try {
+          const { parseTabMetadata } = await import('../lib/alpha');
           meta = parseTabMetadata(bytes);
         } catch (err) {
           onNotify(t('No se pudo leer «{name}» como tab: {err}', { name: file.name, err: String(err) }));
@@ -56,7 +58,7 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
         }
         await api.importTab({
           fileName: file.name,
-          data: Array.from(bytes),
+          data: bytes,
           title: meta.title || file.name.replace(/\.[^.]+$/, ''),
           artist: meta.artist,
           tracks: meta.tracks.map((t) => ({ ...t, instrument: normalizeInstrument(t.instrument) })),

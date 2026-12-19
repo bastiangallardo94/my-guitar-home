@@ -1,3 +1,4 @@
+import { setItemDebounced } from './debouncedStorage';
 export type EffectType =
   | 'gate' | 'comp' | 'drive' | 'distortion' | 'eq' | 'chorus'
   | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush' | 'nam' | 'ir';
@@ -485,6 +486,11 @@ export function storeRig(rig: StoredRig): void {
   } catch {
     /* noop */
   }
+}
+
+/** Persistencia diferida para sliders/efectos frecuentes (evita escrituras por evento). */
+export function storeRigSoon(rig: StoredRig): void {
+  setItemDebounced(STORAGE_KEY, JSON.stringify(rig));
 }
 
 export function formatParam(value: number, def: ParamDef): string {

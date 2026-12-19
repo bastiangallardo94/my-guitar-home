@@ -1,3 +1,4 @@
+import { setItemDebounced } from './debouncedStorage';
 export interface StemModelDef {
   id: string;
   name: string;
@@ -89,6 +90,10 @@ export function storeMix(songId: string, mix: StemMixState): void {
   } catch {
     /* almacenamiento no disponible */
   }
+}
+
+export function storeMixSoon(songId: string, mix: StemMixState): void {
+  setItemDebounced(mixKey(songId), JSON.stringify(mix));
 }
 
 export type MixPreset = 'all' | 'no-guitar' | 'guitar-only';

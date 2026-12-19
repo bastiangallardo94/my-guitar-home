@@ -1,3 +1,4 @@
+import { setItemDebounced } from './debouncedStorage';
 export interface AudioPrefs {
   input: string;
   output: string;
@@ -38,4 +39,8 @@ export function storeAudioPrefs(prefs: AudioPrefs): void {
   } catch {
     /* almacenamiento no disponible */
   }
+}
+
+export function storeAudioPrefsSoon(prefs: AudioPrefs): void {
+  setItemDebounced(KEY, JSON.stringify(prefs));
 }

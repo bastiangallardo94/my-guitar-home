@@ -1,19 +1,54 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useI18n } from '../lib/i18n';
-import type { AppInfo, WorkerStatus } from '../types';
+import type { AppInfo, StorageUsage, WorkerStatus } from '../types';
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(digits)} ${units[unit]}`;
+}
 
 export default function SettingsView({ onNotify }: { onNotify: (message: string) => void }) {
   const { t, lang, setLang } = useI18n();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [devices, setDevices] = useState<{ inputs: string[]; outputs: string[] } | null>(null);
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
+
+  const refreshUsage = () =>
+    api
+      .storageUsage()
+      .then((u) => setUsage(u))
+      .catch(() => undefined);
 
   useEffect(() => {
     api.appInfo().then(setInfo).catch(() => undefined);
     api.listAudioDevices().then((d) => setDevices({ inputs: d.inputs, outputs: d.outputs })).catch(() => undefined);
     api.workerStatus().then(setWorker).catch(() => undefined);
+    void refreshUsage();
   }, []);
+
+  async function clearSynthCache() {
+    setStorageBusy(true);
+    try {
+      const freed = await api.clearSynthCache();
+      onNotify(t('Caché de synth liberada: {size}', { size: formatBytes(freed) }));
+      await refreshUsage();
+    } catch (err) {
+      onNotify(t('No se pudo limpiar la caché de synth: {err}', { err: String(err) }));
+    } finally {
+      setStorageBusy(false);
+    }
+  }
 
   async function open(url: string) {
     try {
@@ -102,6 +137,33 @@ export default function SettingsView({ onNotify }: { onNotify: (message: string)
             </>
           ) : (
             <p className="hint">{t('Consultando estado del worker…')}</p>
+          )}
+        </section>
+
+        <section className="card rig-card" aria-labelledby="storage-settings-title">
+          <h2 id="storage-settings-title">{t('Almacenamiento')}</h2>
+          {usage ? (
+            <>
+              <ul className="plain-list storage-usage">
+                <li><span>{t('Tabs')}</span><strong>{formatBytes(usage.tabsBytes)}</strong></li>
+                <li><span>{t('Audio original')}</span><strong>{formatBytes(usage.audioBytes)}</strong></li>
+                <li><span>{t('Stems')}</span><strong>{formatBytes(usage.stemsBytes)}</strong></li>
+                <li><span>{t('Caché de synth')}</span><strong>{formatBytes(usage.synthBytes)}</strong></li>
+                <li><span>{t('Modelos NAM/IR')}</span><strong>{formatBytes(usage.fxBytes)}</strong></li>
+                <li><span>{t('Base de datos')}</span><strong>{formatBytes(usage.dbBytes)}</strong></li>
+                <li className="storage-total"><span>{t('Total')}</span><strong>{formatBytes(usage.totalBytes)}</strong></li>
+              </ul>
+              <p className="hint">
+                {t('El audio, los stems y los modelos se guardan localmente. La caché de synth se limpia automáticamente al superar 256 MB y puede vaciarse ahora.')}
+              </p>
+              <div className="rig-actions">
+                <button type="button" className="btn btn-secondary btn-sm" disabled={storageBusy || usage.synthBytes === 0} onClick={() => void clearSynthCache()}>
+                  {storageBusy ? t('Limpiando…') : t('Limpiar caché de synth')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="hint">{t('Calculando uso de disco…')}</p>
           )}
         </section>
 

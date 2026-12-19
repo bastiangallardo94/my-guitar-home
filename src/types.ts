@@ -29,15 +29,9 @@ export interface ImportTrack {
 
 export interface ImportTabInput {
   fileName: string;
-  data: number[];
   title: string;
   artist: string;
   tracks: ImportTrack[];
-}
-
-export interface TabData {
-  fileName: string;
-  data: number[];
 }
 
 export interface CatalogTrack {
@@ -176,4 +170,14 @@ export interface ExportResult {
   durationMs: number;
   sampleRate: number;
   bytes: number;
+}
+
+export interface StorageUsage {
+  tabsBytes: number;
+  audioBytes: number;
+  stemsBytes: number;
+  synthBytes: number;
+  fxBytes: number;
+  dbBytes: number;
+  totalBytes: number;
 }

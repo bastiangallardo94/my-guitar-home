@@ -4,11 +4,11 @@ use mgh_audio::{
 use mgh_core::{
     export::{export_backing as core_export_backing, ExportResult, MixChannel},
     AudioInfo, CatalogSong, ImportTabInput, Library, PracticeStats, Song, StemConfig,
-    StemJobStatus, StemManager, TabData,
+    StemJobStatus, StemManager,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
 struct AppState {
@@ -116,14 +116,55 @@ fn list_songs(state: State<AppState>) -> Result<Vec<Song>, String> {
     state.library.list_songs()
 }
 
-#[tauri::command]
-fn import_tab(state: State<AppState>, input: ImportTabInput) -> Result<Song, String> {
-    state.library.import_tab(input)
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportTabMeta {
+    file_name: String,
+    title: String,
+    artist: String,
+    tracks: Vec<mgh_core::ImportTrack>,
 }
 
+/// Importa una tab cuyo contenido llega como cuerpo binario (sin array JSON).
 #[tauri::command]
-fn get_tab_data(state: State<AppState>, id: String) -> Result<TabData, String> {
-    state.library.get_tab_data(&id)
+async fn import_tab(state: State<'_, AppState>, request: Request<'_>) -> Result<Song, String> {
+    let headers = request.headers();
+    let meta_raw = headers
+        .get("x-tab-meta")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .ok_or_else(|| "Falta la cabecera x-tab-meta.".to_string())?;
+    let meta: ImportTabMeta =
+        serde_json::from_str(&meta_raw).map_err(|e| format!("Metadatos de tab inválidos: {e}"))?;
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.to_vec(),
+        InvokeBody::Json(_) => {
+            return Err("Se esperaba la tab como cuerpo binario de la petición.".into())
+        }
+    };
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        library.import_tab(ImportTabInput {
+            file_name: meta.file_name,
+            data: bytes,
+            title: meta.title,
+            artist: meta.artist,
+            tracks: meta.tracks,
+        })
+    })
+    .await
+    .map_err(|e| format!("No se pudo importar la tab: {e}"))?
+}
+
+/// Devuelve el archivo de la tab como bytes binarios (sin serializar a JSON).
+#[tauri::command]
+async fn get_tab_data(state: State<'_, AppState>, id: String) -> Result<Response, String> {
+    let library = state.library.clone();
+    let data =
+        tauri::async_runtime::spawn_blocking(move || library.get_tab_data(&id).map(|tab| tab.data))
+            .await
+            .map_err(|e| format!("No se pudo leer la tab: {e}"))??;
+    Ok(Response::new(data))
 }
 
 #[tauri::command]
@@ -196,13 +237,31 @@ fn audio_meters(state: State<AppState>) -> AudioMeters {
 }
 
 #[tauri::command]
+fn set_tuner_enabled(state: State<AppState>, enabled: bool) {
+    state.audio.set_tuner_enabled(enabled);
+}
+
+#[tauri::command]
 fn set_audio_gains(state: State<AppState>, input_gain: f32, master_gain: f32) {
     state.audio.set_gains(input_gain, master_gain);
 }
 
 #[tauri::command]
 fn set_fx_chain(state: State<AppState>, nodes: Vec<FxNodeSpec>) -> Result<(), String> {
-    state.audio.set_fx_chain(&nodes)
+    state.audio.set_fx_chain(&nodes)?;
+    // Limpia en segundo plano los modelos NAM/IR de nodos que ya no están en
+    // la cadena activa (p. ej. al cambiar de preset), sin bloquear la UI. La
+    // lista se toma de la cadena vigente al ejecutar la limpieza, no de una
+    // copia potencialmente antigua.
+    let library = state.library.clone();
+    let audio = Arc::clone(&state.audio);
+    tauri::async_runtime::spawn_blocking(move || {
+        let keep = audio.active_fx_node_ids();
+        if let Err(err) = library.prune_fx_models_except(&keep) {
+            eprintln!("[fx] no se pudieron limpiar modelos huérfanos: {err}");
+        }
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -245,11 +304,9 @@ async fn attach_audio(
     state.stems.reset(&song_id);
     state.audio.clear_stems();
     let library = state.library.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        library.attach_audio(&song_id, &file_name, &bytes)
-    })
-    .await
-    .map_err(|e| format!("No se pudo vincular el audio: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || library.attach_audio(&song_id, &file_name, &bytes))
+        .await
+        .map_err(|e| format!("No se pudo vincular el audio: {e}"))?
 }
 
 #[tauri::command]
@@ -390,7 +447,7 @@ fn resolve_soundfont(app: &tauri::AppHandle) -> Option<PathBuf> {
     }
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("public")
+        .join("resources")
         .join("soundfont")
         .join("sonivox.sf2");
     if repo.exists() {
@@ -401,6 +458,19 @@ fn resolve_soundfont(app: &tauri::AppHandle) -> Option<PathBuf> {
         .ok()
         .map(|dir| dir.join("soundfont").join("sonivox.sf2"))
         .filter(|path| path.exists())
+}
+
+/// Devuelve el SoundFont como bytes para el fallback WebAudio de alphaTab,
+/// evitando duplicar el archivo en el frontend y en los recursos de Tauri.
+#[tauri::command]
+async fn get_soundfont(app: tauri::AppHandle) -> Result<Response, String> {
+    let path = resolve_soundfont(&app)
+        .ok_or_else(|| "No se encontró el SoundFont sonivox.sf2.".to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path))
+        .await
+        .map_err(|e| format!("No se pudo leer el SoundFont: {e}"))?
+        .map_err(|e| format!("No se pudo leer el SoundFont: {e}"))?;
+    Ok(Response::new(bytes))
 }
 
 #[tauri::command]
@@ -445,11 +515,16 @@ async fn render_tab_synth(
     let out_wav_clone = out_wav.clone();
     let sf_clone = soundfont;
     let audio = Arc::clone(&state.audio);
+    let data_dir = state.library.data_dir().clone();
     let render = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
-        let render =
-            mgh_core::synth::render_midi_to_wav(&bytes, &sf_clone, &out_wav_clone, 44100)?;
+        let render = mgh_core::synth::render_midi_to_wav(&bytes, &sf_clone, &out_wav_clone, 44100)?;
         audio.reset_stem_mix();
-        audio.load_stems(&[("instrumental".to_string(), out_wav_clone)])?;
+        audio.load_stems(&[("instrumental".to_string(), out_wav_clone.clone())])?;
+        mgh_core::synth::prune_synth_cache(
+            &data_dir,
+            mgh_core::synth::MAX_SYNTH_CACHE_BYTES,
+            &out_wav_clone,
+        );
         Ok(render)
     })
     .await
@@ -557,6 +632,43 @@ async fn load_fx_ir(
     .map_err(|e| format!("No se pudo cargar la respuesta de impulso: {e}"))?
 }
 
+/// Carga perezosa: precarga en el motor los modelos guardados de los nodos NAM/IR
+/// indicados (solo si aún no están en memoria), fuera del hilo principal.
+#[tauri::command]
+async fn preload_fx_models(
+    state: State<'_, AppState>,
+    node_ids: Vec<String>,
+) -> Result<(), String> {
+    if node_ids.is_empty() {
+        return Ok(());
+    }
+    let audio = Arc::clone(&state.audio);
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        for node_id in node_ids {
+            if audio.fx_extra_info(&node_id).is_some() {
+                continue;
+            }
+            match library.read_fx_model(&node_id) {
+                Ok(Some((rec, bytes))) => {
+                    let loaded = match rec.kind.as_str() {
+                        "nam" => audio.preload_nam_model(&rec.node_id, &rec.file_name, &bytes),
+                        "ir" => audio.preload_ir_model(&rec.node_id, &rec.file_name, &bytes),
+                        _ => continue,
+                    };
+                    if let Err(err) = loaded {
+                        eprintln!("[fx] no se pudo cargar {}: {err}", rec.file_name);
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => eprintln!("[fx] no se pudo leer el modelo {node_id}: {err}"),
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("No se pudieron precargar los modelos: {e}"))
+}
+
 #[tauri::command]
 fn list_fx_models(state: State<AppState>) -> Result<Vec<LoadedExtra>, String> {
     let records = state.library.list_fx_models()?;
@@ -571,7 +683,7 @@ fn list_fx_models(state: State<AppState>) -> Result<Vec<LoadedExtra>, String> {
                     kind: rec.kind,
                     file_name: rec.file_name.clone(),
                     name: rec.file_name,
-                    detail: "Modelo guardado (se cargará al reiniciar la app)".into(),
+                    detail: "Modelo guardado".into(),
                 })
         })
         .collect())
@@ -636,6 +748,22 @@ async fn export_backing(
 }
 
 #[tauri::command]
+async fn storage_usage(state: State<'_, AppState>) -> Result<mgh_core::StorageUsage, String> {
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || library.storage_usage())
+        .await
+        .map_err(|e| format!("No se pudo calcular el almacenamiento: {e}"))?
+}
+
+#[tauri::command]
+async fn clear_synth_cache(state: State<'_, AppState>) -> Result<u64, String> {
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || library.clear_synth_cache())
+        .await
+        .map_err(|e| format!("No se pudo limpiar la caché de synth: {e}"))?
+}
+
+#[tauri::command]
 fn app_info() -> serde_json::Value {
     serde_json::json!({
         "name": "My Guitar Home",
@@ -652,21 +780,9 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let library = Library::new(data_dir)?;
+            // Los modelos NAM/IR se cargan de forma perezosa cuando la cadena
+            // activa los referencia (comando preload_fx_models).
             let audio = Arc::new(AudioEngine::new());
-            if let Ok(records) = library.list_fx_models() {
-                for rec in records {
-                    if let Ok(Some((rec, bytes))) = library.read_fx_model(&rec.node_id) {
-                        let loaded = match rec.kind.as_str() {
-                            "nam" => audio.load_nam_model(&rec.node_id, &rec.file_name, &bytes),
-                            "ir" => audio.load_ir_model(&rec.node_id, &rec.file_name, &bytes),
-                            _ => continue,
-                        };
-                        if let Err(err) = loaded {
-                            eprintln!("[fx] no se pudo recargar {}: {err}", rec.file_name);
-                        }
-                    }
-                }
-            }
             let stems = Arc::new(StemManager::new(
                 library.clone(),
                 resolve_worker_config(Some(app.handle())),
@@ -690,8 +806,10 @@ pub fn run() {
             audio_status,
             audio_levels,
             audio_meters,
+            set_tuner_enabled,
             set_audio_gains,
             set_fx_chain,
+            preload_fx_models,
             set_fx_param,
             set_fx_bypass,
             get_audio_info,
@@ -715,11 +833,14 @@ pub fn run() {
             tuner_status,
             worker_status,
             render_tab_synth,
+            get_soundfont,
             load_fx_nam,
             load_fx_ir,
             list_fx_models,
             remove_fx_model,
             export_backing,
+            storage_usage,
+            clear_synth_cache,
             record_practice,
             practice_stats,
             list_practice_stats,

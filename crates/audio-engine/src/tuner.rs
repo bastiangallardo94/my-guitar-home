@@ -21,14 +21,74 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-/// Detecta la frecuencia fundamental de un tramo de audio mono.
-pub fn analyze_pitch(samples: &[f32], sample_rate: u32) -> TunerStatus {
-    if samples.len() < 512 || sample_rate == 0 {
+/// Analizador reutilizable: conserva los buffers de trabajo entre análisis
+/// para no reservar memoria en cada pasada del hilo del afinador.
+pub struct PitchAnalyzer {
+    diff: Vec<f32>,
+    cmnd: Vec<f32>,
+    decimated: Vec<f32>,
+}
+
+impl Default for PitchAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PitchAnalyzer {
+    pub fn new() -> Self {
+        Self {
+            diff: Vec::new(),
+            cmnd: Vec::new(),
+            decimated: Vec::new(),
+        }
+    }
+
+    /// Analiza la señal de entrada. En frecuencias de muestreo altas (44.1/48 kHz)
+    /// decima ×2 para reducir ~4× el coste de YIN sin perder resolución para
+    /// notas de guitarra/bajo (35–1200 Hz).
+    pub fn analyze(&mut self, samples: &[f32], sample_rate: u32) -> TunerStatus {
+        if samples.len() < 512 || sample_rate < 16000 {
+            return TunerStatus::default();
+        }
+        if sample_rate >= 32000 {
+            let frames = samples.len().min(4096);
+            let start = samples.len() - frames;
+            let pairs = frames / 2;
+            self.decimated.clear();
+            self.decimated.reserve(pairs);
+            for i in 0..pairs {
+                let a = samples[start + i * 2];
+                let b = samples[start + i * 2 + 1];
+                self.decimated.push(0.5 * (a + b));
+            }
+            let Self {
+                diff,
+                cmnd,
+                decimated,
+            } = self;
+            analyze_internal(decimated, sample_rate / 2, diff, cmnd)
+        } else {
+            let n = samples.len().min(4096);
+            let x = &samples[samples.len() - n..];
+            let Self { diff, cmnd, .. } = self;
+            analyze_internal(x, sample_rate, diff, cmnd)
+        }
+    }
+}
+
+fn analyze_internal(
+    x: &[f32],
+    sr_u32: u32,
+    diff: &mut Vec<f32>,
+    cmnd: &mut Vec<f32>,
+) -> TunerStatus {
+    if x.len() < 512 || sr_u32 == 0 {
         return TunerStatus::default();
     }
-    let sr = sample_rate as f32;
-    let n = samples.len().min(4096);
-    let x = &samples[samples.len() - n..];
+    let sr = sr_u32 as f32;
+    let n = x.len();
+    let x = &x[x.len() - n..];
 
     let energy: f32 = x.iter().map(|v| v * v).sum::<f32>() / n as f32;
     let rms = energy.sqrt();
@@ -42,14 +102,20 @@ pub fn analyze_pitch(samples: &[f32], sample_rate: u32) -> TunerStatus {
 
     // Rango de afinación: 35 Hz (bajo en Mi) a 1200 Hz.
     let min_lag = ((sr / 1200.0).floor() as usize).max(2);
-    let max_lag = ((sr / 35.0).ceil() as usize).min(n - 128);
-    if max_lag <= min_lag + 2 {
+    let max_lag = ((sr / 35.0).ceil() as usize).min(n.saturating_sub(128));
+    if max_lag <= min_lag + 2 || max_lag + 2 > n {
         return TunerStatus::default();
     }
     let w = n - max_lag - 1;
 
     // Función de diferencia (YIN): d(tau) = sum (x[i] - x[i+tau])^2.
-    let mut diff = vec![0.0f32; max_lag + 2];
+    if diff.len() < max_lag + 2 {
+        diff.resize(max_lag + 2, 0.0);
+    }
+    if cmnd.len() < max_lag + 2 {
+        cmnd.resize(max_lag + 2, 0.0);
+    }
+    diff[..=max_lag + 1].fill(0.0);
     for tau in min_lag..=max_lag + 1 {
         let mut sum = 0.0f32;
         for i in 0..w {
@@ -60,7 +126,6 @@ pub fn analyze_pitch(samples: &[f32], sample_rate: u32) -> TunerStatus {
     }
 
     // Diferencia normalizada acumulada (CMND).
-    let mut cmnd = vec![0.0f32; max_lag + 2];
     let mut running = 0.0f32;
     for tau in 1..=max_lag + 1 {
         running += diff[tau];
@@ -141,6 +206,13 @@ pub fn analyze_pitch(samples: &[f32], sample_rate: u32) -> TunerStatus {
     }
 }
 
+/// Detecta la frecuencia fundamental de un tramo de audio mono.
+#[cfg(test)]
+pub fn analyze_pitch(samples: &[f32], sample_rate: u32) -> TunerStatus {
+    let mut analyzer = PitchAnalyzer::new();
+    analyzer.analyze(samples, sample_rate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +264,18 @@ mod tests {
         let st = analyze_pitch(&buf, 44100);
         assert!(!st.active);
         assert_eq!(st.level, 0.0);
+    }
+
+    #[test]
+    fn reuses_scratch_buffers() {
+        let buf = sine(110.0, 48000, 4096, 0.3);
+        let mut an = PitchAnalyzer::new();
+        let first = an.analyze(&buf, 48000);
+        assert!(first.active);
+        let cap = an.diff.capacity();
+        for _ in 0..5 {
+            assert!(an.analyze(&buf, 48000).active);
+        }
+        assert_eq!(an.diff.capacity(), cap);
     }
 }

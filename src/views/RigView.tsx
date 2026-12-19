@@ -10,14 +10,14 @@ import {
   makeNode,
   nodesFromPreset,
   pedalArtSrc,
-  storeRig,
+  storeRigSoon,
   themeForPreset,
   toFxSpecs,
   type EffectType,
   type PedalThemeId,
   type RigNode,
 } from '../lib/rig';
-import { loadAudioPrefs, storeAudioPrefs } from '../lib/audioPrefs';
+import { loadAudioPrefs, storeAudioPrefsSoon } from '../lib/audioPrefs';
 import PresetsModal from '../components/PresetsModal';
 import {
   allPresetOptions,
@@ -114,7 +114,7 @@ export default function RigView({
 
   /* Persistencia y sincronización inicial con el backend */
   useEffect(() => {
-    storeRig({ presetName, nodes, theme });
+    storeRigSoon({ presetName, nodes, theme });
   }, [presetName, nodes, theme]);
 
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function RigView({
   }, [allowedTypes, addType]);
 
   useEffect(() => {
-    storeAudioPrefs({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100 });
+    storeAudioPrefsSoon({ input, output, inputGain: inputGain / 100, masterGain: masterGain / 100 });
   }, [input, output, inputGain, masterGain]);
 
   useEffect(() => {
@@ -153,6 +153,12 @@ export default function RigView({
           if (status.outputDevice) setOutput(status.outputDevice);
         }
         await api.setFxChain(toFxSpecs(initialRig.nodes));
+        const loadedModels = await api.listFxModels().catch(() => null);
+        if (!cancelled && loadedModels) {
+          const loadedMap: Record<string, LoadedExtra> = {};
+          for (const m of loadedModels) loadedMap[m.id] = m;
+          setFxModels(loadedMap);
+        }
       } catch (err) {
         if (!cancelled) setError(`No se pudo inicializar el audio: ${String(err)}`);
       }
@@ -186,6 +192,14 @@ export default function RigView({
       window.clearInterval(id);
     };
   }, [running]);
+
+  useEffect(() => {
+    // El afinador nativo solo se activa mientras la vista Guitarra está abierta.
+    void api.setTunerEnabled(true).catch(() => undefined);
+    return () => {
+      void api.setTunerEnabled(false).catch(() => undefined);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {

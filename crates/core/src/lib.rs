@@ -4,9 +4,11 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ALLOWED_INSTRUMENTS: [&str; 6] = ["guitar", "bass", "drums", "vocals", "piano", "other"];
@@ -95,6 +97,18 @@ pub struct FxModelRecord {
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    pub tabs_bytes: u64,
+    pub audio_bytes: u64,
+    pub stems_bytes: u64,
+    pub synth_bytes: u64,
+    pub fx_bytes: u64,
+    pub db_bytes: u64,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PracticeStats {
     pub song_id: String,
     pub total_ms: i64,
@@ -113,6 +127,25 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+fn dir_size(path: &std::path::Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            total += dir_size(&p);
+        } else if meta.is_file() {
+            total += meta.len();
+        }
+    }
+    total
 }
 
 fn sanitize_file_name(name: &str, fallback_ext: &str) -> String {
@@ -161,13 +194,26 @@ fn normalize_instrument(instrument: &str) -> String {
 #[derive(Clone)]
 pub struct Library {
     data_dir: PathBuf,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl Library {
     pub fn new(data_dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(data_dir.join("tabs"))
             .map_err(|e| format!("No se pudo crear la carpeta de datos: {e}"))?;
-        let library = Self { data_dir };
+        let conn = Connection::open(data_dir.join("library.db")).map_err(|e| e.to_string())?;
+        conn.busy_timeout(Duration::from_millis(5000))
+            .map_err(|e| e.to_string())?;
+        // WAL y synchronous=NORMAL se configuran una sola vez por conexión
+        // persistente; antes se repetía el PRAGMA al abrir/cerrar cada consulta.
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+        )
+        .map_err(|e| e.to_string())?;
+        let library = Self {
+            data_dir,
+            conn: Arc::new(Mutex::new(conn)),
+        };
         library.init()?;
         Ok(library)
     }
@@ -176,11 +222,10 @@ impl Library {
         &self.data_dir
     }
 
-    fn connect(&self) -> Result<Connection, String> {
-        let conn = Connection::open(self.data_dir.join("library.db")).map_err(|e| e.to_string())?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
-            .map_err(|e| e.to_string())?;
-        Ok(conn)
+    fn connect(&self) -> Result<MutexGuard<'_, Connection>, String> {
+        self.conn
+            .lock()
+            .map_err(|_| "La base de datos está bloqueada.".to_string())
     }
 
     fn init(&self) -> Result<(), String> {
@@ -389,19 +434,21 @@ impl Library {
     }
 
     pub fn remove_audio(&self, song_id: &str) -> Result<(), String> {
-        let conn = self.connect()?;
-        conn.execute(
-            "DELETE FROM song_audio WHERE song_id = ?1",
-            params![song_id],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.execute(
-            "DELETE FROM stem_files WHERE song_id = ?1",
-            params![song_id],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+        {
+            let conn = self.connect()?;
+            conn.execute(
+                "DELETE FROM song_audio WHERE song_id = ?1",
+                params![song_id],
+            )
             .map_err(|e| e.to_string())?;
+            conn.execute(
+                "DELETE FROM stem_files WHERE song_id = ?1",
+                params![song_id],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+                .map_err(|e| e.to_string())?;
+        }
         let _ = fs::remove_dir_all(self.data_dir.join("audio").join(song_id));
         let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
         Ok(())
@@ -474,14 +521,16 @@ impl Library {
     }
 
     pub fn clear_stems(&self, song_id: &str) -> Result<(), String> {
-        let conn = self.connect()?;
-        conn.execute(
-            "DELETE FROM stem_files WHERE song_id = ?1",
-            params![song_id],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+        {
+            let conn = self.connect()?;
+            conn.execute(
+                "DELETE FROM stem_files WHERE song_id = ?1",
+                params![song_id],
+            )
             .map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM stem_sets WHERE song_id = ?1", params![song_id])
+                .map_err(|e| e.to_string())?;
+        }
         let _ = fs::remove_dir_all(self.data_dir.join("stems").join(song_id));
         Ok(())
     }
@@ -561,11 +610,84 @@ impl Library {
     }
 
     pub fn remove_fx_model(&self, node_id: &str) -> Result<(), String> {
-        let conn = self.connect()?;
-        conn.execute("DELETE FROM fx_models WHERE node_id = ?1", params![node_id])
-            .map_err(|e| e.to_string())?;
+        {
+            let conn = self.connect()?;
+            conn.execute("DELETE FROM fx_models WHERE node_id = ?1", params![node_id])
+                .map_err(|e| e.to_string())?;
+        }
         let _ = fs::remove_dir_all(self.data_dir.join("fx").join(node_id));
         Ok(())
+    }
+
+    /// Elimina modelos NAM/IR guardados cuyos nodos ya no están en la cadena
+    /// activa, tanto de SQLite como de `<data_dir>/fx/`.
+    pub fn prune_fx_models_except(&self, keep: &[String]) -> Result<(), String> {
+        let keep: HashSet<&str> = keep.iter().map(String::as_str).collect();
+        let records = self.list_fx_models()?;
+        let mut removed = Vec::new();
+        {
+            let conn = self.connect()?;
+            for rec in &records {
+                if !keep.contains(rec.node_id.as_str()) {
+                    conn.execute(
+                        "DELETE FROM fx_models WHERE node_id = ?1",
+                        params![rec.node_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    removed.push(rec.node_id.clone());
+                }
+            }
+        }
+        for id in removed {
+            let _ = fs::remove_dir_all(self.data_dir.join("fx").join(id));
+        }
+        // También limpia carpetas de modelos que hayan quedado sin fila (p. ej.
+        // tras un cierre inesperado) y no pertenezcan a nodos activos.
+        if let Ok(entries) = fs::read_dir(self.data_dir.join("fx")) {
+            for entry in entries.flatten() {
+                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                let name = entry.file_name().to_string_lossy().to_string();
+                if is_dir && !keep.contains(name.as_str()) {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /* ------------------------------ Almacenamiento ------------------------------ */
+
+    pub fn storage_usage(&self) -> Result<StorageUsage, String> {
+        let tabs_bytes = dir_size(&self.data_dir.join("tabs"));
+        let audio_bytes = dir_size(&self.data_dir.join("audio"));
+        let stems_bytes = dir_size(&self.data_dir.join("stems"));
+        let synth_bytes = dir_size(&self.data_dir.join("synth"));
+        let fx_bytes = dir_size(&self.data_dir.join("fx"));
+        let mut db_bytes = 0u64;
+        for name in ["library.db", "library.db-wal", "library.db-shm"] {
+            if let Ok(meta) = fs::metadata(self.data_dir.join(name)) {
+                db_bytes += meta.len();
+            }
+        }
+        Ok(StorageUsage {
+            tabs_bytes,
+            audio_bytes,
+            stems_bytes,
+            synth_bytes,
+            fx_bytes,
+            db_bytes,
+            total_bytes: tabs_bytes + audio_bytes + stems_bytes + synth_bytes + fx_bytes + db_bytes,
+        })
+    }
+
+    pub fn clear_synth_cache(&self) -> Result<u64, String> {
+        let synth_dir = self.data_dir.join("synth");
+        let freed = dir_size(&synth_dir);
+        if synth_dir.exists() {
+            fs::remove_dir_all(&synth_dir)
+                .map_err(|e| format!("No se pudo limpiar la caché de synth: {e}"))?;
+        }
+        Ok(freed)
     }
 
     /* --------------------------- Estadísticas de práctica --------------------------- */
@@ -651,64 +773,80 @@ impl Library {
 
     pub fn list_songs(&self) -> Result<Vec<Song>, String> {
         let conn = self.connect()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT s.id, s.title, s.artist, s.tab_format, s.created_at,
-                    EXISTS(SELECT 1 FROM song_audio a WHERE a.song_id = s.id),
-                    EXISTS(SELECT 1 FROM stem_sets st WHERE st.song_id = s.id)
-                 FROM songs s ORDER BY s.created_at DESC",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, i64>(5)? != 0,
-                    row.get::<_, i64>(6)? != 0,
-                ))
-            })
-            .map_err(|e| e.to_string())?;
+        // Dos consultas (canciones + todas las pistas) en vez de una consulta
+        // de pistas por cada canción.
         let mut songs = Vec::new();
-        for row in rows {
-            let (id, title, artist, tab_format, created_at, has_audio, has_stems) =
-                row.map_err(|e| e.to_string())?;
-            let tracks = self.tracks_for(&conn, &id)?;
-            songs.push(Song {
-                id,
-                title,
-                artist,
-                tab_format,
-                tracks,
-                created_at,
-                has_audio,
-                has_stems,
-            });
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT s.id, s.title, s.artist, s.tab_format, s.created_at,
+                        EXISTS(SELECT 1 FROM song_audio a WHERE a.song_id = s.id),
+                        EXISTS(SELECT 1 FROM stem_sets st WHERE st.song_id = s.id)
+                     FROM songs s ORDER BY s.created_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, i64>(5)? != 0,
+                        row.get::<_, i64>(6)? != 0,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (id, title, artist, tab_format, created_at, has_audio, has_stems) =
+                    row.map_err(|e| e.to_string())?;
+                songs.push(Song {
+                    id,
+                    title,
+                    artist,
+                    tab_format,
+                    tracks: Vec::new(),
+                    created_at,
+                    has_audio,
+                    has_stems,
+                });
+            }
+        }
+        let mut tracks_by_song: HashMap<String, Vec<TrackInfo>> = HashMap::new();
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT song_id, id, idx, instrument, name, tuning, difficulty
+                     FROM tracks ORDER BY song_id, idx",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        TrackInfo {
+                            id: row.get(1)?,
+                            idx: row.get(2)?,
+                            instrument: row.get(3)?,
+                            name: row.get(4)?,
+                            tuning: row.get(5)?,
+                            difficulty: row.get(6)?,
+                        },
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (song_id, track) = row.map_err(|e| e.to_string())?;
+                tracks_by_song.entry(song_id).or_default().push(track);
+            }
+        }
+        for song in &mut songs {
+            if let Some(tracks) = tracks_by_song.remove(&song.id) {
+                song.tracks = tracks;
+            }
         }
         Ok(songs)
-    }
-
-    fn tracks_for(&self, conn: &Connection, song_id: &str) -> Result<Vec<TrackInfo>, String> {
-        let mut stmt = conn
-            .prepare("SELECT id, idx, instrument, name, tuning, difficulty FROM tracks WHERE song_id = ?1 ORDER BY idx")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![song_id], |row| {
-                Ok(TrackInfo {
-                    id: row.get(0)?,
-                    idx: row.get(1)?,
-                    instrument: row.get(2)?,
-                    name: row.get(3)?,
-                    tuning: row.get(4)?,
-                    difficulty: row.get(5)?,
-                })
-            })
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
     }
 
     pub fn import_tab(&self, input: ImportTabInput) -> Result<Song, String> {
@@ -815,23 +953,25 @@ impl Library {
     }
 
     pub fn delete_song(&self, id: &str) -> Result<(), String> {
-        let conn = self.connect()?;
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT tab_path FROM songs WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .ok();
-        conn.execute("DELETE FROM songs WHERE id = ?1", params![id])
-            .map_err(|e| e.to_string())?;
+        {
+            let conn = self.connect()?;
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT tab_path FROM songs WHERE id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
+                .ok();
+            conn.execute("DELETE FROM songs WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+            let _ = path;
+        }
         let song_dir = self.data_dir.join("tabs").join(id);
         let _ = fs::remove_dir_all(&song_dir);
         let _ = fs::remove_dir_all(self.data_dir.join("audio").join(id));
         let _ = fs::remove_dir_all(self.data_dir.join("stems").join(id));
         // La caché de audio sintetizado de la tab también pertenece a la canción.
         let _ = fs::remove_dir_all(self.data_dir.join("synth").join(id));
-        let _ = path;
         Ok(())
     }
 }
@@ -977,6 +1117,21 @@ async fn fetch_catalog_page(
         .unwrap_or_default())
 }
 
+static CATALOG_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn catalog_client() -> Result<&'static reqwest::Client, String> {
+    match CATALOG_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("MyGuitarHome/0.1.0 (Linux; desktop prototype)")
+            .timeout(Duration::from_secs(12))
+            .build()
+            .map_err(|e| e.to_string())
+    }) {
+        Ok(client) => Ok(client),
+        Err(err) => Err(err.clone()),
+    }
+}
+
 /// Busca canciones en la API pública de Songsterr. Solo devuelve metadatos y el
 /// enlace a la ficha; no descarga tabs ni automatiza el reproductor.
 pub async fn search_catalog(
@@ -984,12 +1139,9 @@ pub async fn search_catalog(
     inst: Option<&str>,
     difficulty: Option<u8>,
 ) -> Result<Vec<CatalogSong>, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("MyGuitarHome/0.1.0 (Linux; desktop prototype)")
-        .timeout(Duration::from_secs(12))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let records = fetch_catalog_page(&client, query, inst, difficulty).await?;
+    // Cliente HTTP reutilizado (pool TLS/DNS y configuración) entre búsquedas.
+    let client = catalog_client()?;
+    let records = fetch_catalog_page(client, query, inst, difficulty).await?;
     let mut songs = Vec::new();
     for rec in records {
         let Some(song_id) = rec.get("songId").and_then(|v| v.as_i64()) else {
@@ -1292,6 +1444,45 @@ mod tests {
         assert!(lib.record_practice("no-existe", 1000, 1.0, true).is_err());
         lib.delete_song(&song.id).expect("delete");
         assert!(lib.list_practice_stats().expect("list2").is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn prune_fx_models_and_storage_usage() {
+        let dir = temp_dir();
+        let lib = Library::new(dir.clone()).expect("library");
+        lib.save_fx_model("keep", "nam", "a.nam", b"x")
+            .expect("save");
+        lib.save_fx_model("drop", "ir", "b.wav", b"y")
+            .expect("save2");
+        let orphan = dir.join("fx").join("orphan");
+        fs::create_dir_all(&orphan).unwrap();
+        fs::write(orphan.join("f"), b"z").unwrap();
+        lib.prune_fx_models_except(&["keep".to_string(), "other-node".to_string()])
+            .expect("prune");
+        let list = lib.list_fx_models().expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].node_id, "keep");
+        assert!(dir.join("fx/keep/a.nam").exists());
+        assert!(!dir.join("fx/drop").exists());
+        assert!(!orphan.exists());
+
+        let synth = dir.join("synth").join("song");
+        fs::create_dir_all(&synth).unwrap();
+        fs::write(synth.join("track-0.wav"), vec![1u8; 1234]).unwrap();
+        let usage = lib.storage_usage().expect("usage");
+        assert_eq!(usage.synth_bytes, 1234);
+        assert_eq!(
+            usage.total_bytes,
+            usage.tabs_bytes
+                + usage.audio_bytes
+                + usage.stems_bytes
+                + usage.synth_bytes
+                + usage.fx_bytes
+                + usage.db_bytes
+        );
+        let freed = lib.clear_synth_cache().expect("clear synth");
+        assert_eq!(freed, 1234);
+        assert!(!synth.exists());
         let _ = fs::remove_dir_all(dir);
     }
 }

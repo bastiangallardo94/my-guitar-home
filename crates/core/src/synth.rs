@@ -9,7 +9,10 @@ use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
+
+/// Límite por defecto de la caché de WAV sintetizados (LRU por fecha de uso).
+pub const MAX_SYNTH_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +122,58 @@ pub fn render_midi_to_wav(
     })
 }
 
+/// Borra los WAV sintetizados más antiguos hasta que la caché baje de
+/// `max_bytes`, conservando siempre `keep`. Devuelve los bytes liberados.
+pub fn prune_synth_cache(data_dir: &Path, max_bytes: u64, keep: &Path) -> u64 {
+    let root = data_dir.join("synth");
+    let mut entries: Vec<(SystemTime, u64, std::path::PathBuf)> = Vec::new();
+    let mut total = 0u64;
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                let size = meta.len();
+                total += size;
+                let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                entries.push((mtime, size, path));
+            }
+        }
+    }
+    if total <= max_bytes {
+        return 0;
+    }
+    entries.sort_by_key(|(mtime, _, _)| *mtime);
+    let mut freed = 0u64;
+    for (_mtime, size, path) in entries {
+        if total <= max_bytes {
+            break;
+        }
+        if path == keep {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+            freed += size;
+            if let Some(parent) = path.parent() {
+                // Solo elimina carpetas de canción vacías.
+                if parent != root {
+                    let _ = fs::remove_dir(parent);
+                }
+            }
+        }
+    }
+    freed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,7 +203,7 @@ mod tests {
     fn renders_midi_with_soundfont_and_caches() {
         let sf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("public/soundfont/sonivox.sf2");
+            .join("resources/soundfont/sonivox.sf2");
         if !sf.exists() {
             return;
         }
@@ -169,6 +224,26 @@ mod tests {
         assert!(second.cached);
         assert_eq!(second.frames, first.frames);
         assert!(render_midi_to_wav(b"nope", &sf, &wav, 44100).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prune_synth_cache_keeps_newest_and_current() {
+        let dir = std::env::temp_dir().join(format!("mgh-synth-prune-{}", uuid::Uuid::new_v4()));
+        let a = dir.join("synth").join("s1").join("track-0.wav");
+        let b = dir.join("synth").join("s2").join("track-0.wav");
+        let keep = dir.join("synth").join("s3").join("track-0.wav");
+        for p in [&a, &b, &keep] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, vec![0u8; 1000]).unwrap();
+        }
+        // max 0 → borra todo salvo keep, respetando el archivo actual.
+        let freed = prune_synth_cache(&dir, 0, &keep);
+        assert_eq!(freed, 2000);
+        assert!(!a.exists() && !b.exists() && keep.exists());
+        // Si cabe en el límite no borra nada.
+        let freed = prune_synth_cache(&dir, 1000, &keep);
+        assert_eq!(freed, 0);
         let _ = fs::remove_dir_all(dir);
     }
 }

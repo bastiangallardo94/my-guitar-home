@@ -1,4 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
+import { api } from '../api';
 import type { ImportTrack, Instrument } from '../types';
 
 export interface ParsedTab {
@@ -9,7 +10,7 @@ export interface ParsedTab {
 
 export type PlaybackSource = 'tab' | 'stems' | 'tab-native';
 
-export function createSettings(source: PlaybackSource = 'tab'): alphaTab.Settings {
+export function createSettings(source: PlaybackSource = 'tab', soundFontUrl = ''): alphaTab.Settings {
   const settings = new alphaTab.Settings();
   settings.core.fontDirectory = '/font/';
   settings.core.logLevel = alphaTab.LogLevel.Error;
@@ -17,12 +18,31 @@ export function createSettings(source: PlaybackSource = 'tab'): alphaTab.Setting
   settings.player.playerMode = external
     ? alphaTab.PlayerMode.EnabledExternalMedia
     : alphaTab.PlayerMode.EnabledAutomatic;
-  settings.player.soundFont = external ? '' : '/soundfont/sonivox.sf2';
+  settings.player.soundFont = external ? '' : soundFontUrl;
   settings.player.enableCursor = true;
   settings.player.enableUserInteraction = true;
   settings.display.layoutMode = alphaTab.LayoutMode.Page;
   settings.display.scale = 1.15;
   return settings;
+}
+
+let soundFontUrlPromise: Promise<string> | null = null;
+
+/** URL de objeto perezosa con el SoundFont (solo para el fallback WebAudio). */
+export function loadSoundFontUrl(): Promise<string> {
+  if (!soundFontUrlPromise) {
+    soundFontUrlPromise = api
+      .getSoundFont()
+      .then((bytes) => {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        return URL.createObjectURL(new Blob([buffer], { type: 'application/octet-stream' }));
+      })
+      .catch((err) => {
+        soundFontUrlPromise = null;
+        throw err;
+      });
+  }
+  return soundFontUrlPromise;
 }
 
 function guessInstrument(track: any): Instrument {

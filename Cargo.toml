@@ -4,8 +4,23 @@ members = ["src-tauri", "crates/core", "crates/audio-engine", "crates/dsp"]
 
 [profile.dev]
 incremental = true
-# El motor de audio y Signalsmith Stretch necesitan optimización también en desarrollo.
-opt-level = 2
+# El resto del grafo compila sin optimizar para acortar builds y reducir target/.
+opt-level = 0
 
+# Audio en tiempo real, DSP y núcleo (SQLite/síntesis) sí se optimizan en dev.
 [profile.dev.package.signalsmith-stretch]
 opt-level = 3
+
+[profile.dev.package.mgh-dsp]
+opt-level = 2
+
+[profile.dev.package.mgh-audio]
+opt-level = 2
+
+[profile.dev.package.mgh-core]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

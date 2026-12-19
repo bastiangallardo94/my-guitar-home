@@ -43,7 +43,7 @@
       "../worker/requirements.txt": "worker/requirements.txt",
       "../worker/setup.sh": "worker/setup.sh",
       "../worker/README.md": "worker/README.md",
-      "../public/soundfont/sonivox.sf2": "soundfont/sonivox.sf2"
+      "../resources/soundfont/sonivox.sf2": "soundfont/sonivox.sf2"
     },
     "publisher": "My Guitar Home",
     "homepage": "https://github.com/bastiangallardo94/my-guitar-home",

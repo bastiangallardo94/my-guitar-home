@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import * as alphaTab from '@coderline/alphatab';
 import { api } from '../api';
-import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
+import { createSettings, loadSoundFontUrl, scoreTracks, type PlaybackSource } from '../lib/alpha';
 import { formatMs, instrumentLabel } from '../lib/format';
 import { loadAudioPrefs } from '../lib/audioPrefs';
 import {
@@ -22,7 +22,7 @@ import {
   formatModelName,
   loadStoredMix,
   pushMixToEngine,
-  storeMix,
+  storeMixSoon,
   stemLabel,
   type MixPreset,
   type StemMix,
@@ -601,10 +601,16 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
 
     api
       .getTabData(song.id)
-      .then(({ data }) => {
+      .then(async (data) => {
         if (cancelled || !hostRef.current) return;
+        let soundFontUrl = '';
+        if (alphaMode === 'tab-synth') {
+          soundFontUrl = await loadSoundFontUrl().catch(() => '');
+          if (cancelled || !hostRef.current) return;
+        }
         const settings = createSettings(
           alphaMode === 'tab-synth' ? 'tab' : alphaMode === 'tab-native' ? 'tab-native' : 'stems',
+          soundFontUrl,
         );
         settingsRef.current = settings;
         (settings.player as any).scrollElement = scrollRef.current ?? 'html';
@@ -791,7 +797,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           setError(String(err?.message ?? err));
           setLoading(false);
         });
-        at.load(new Uint8Array(data));
+        at.load(data);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -1339,7 +1345,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
 
   function updateMix(next: StemMixState) {
     setMix(next);
-    storeMix(song.id, next);
+    storeMixSoon(song.id, next);
     void pushMixToEngine(next, api.setStemGain, api.setStemMute, api.setStemSolo);
   }
 

@@ -4,9 +4,11 @@
 //! time-stretch sin cambio de tono usa Signalsmith Stretch (solo cuando la
 //! velocidad es distinta de 1×; a 1× se usa interpolación lineal directa).
 
+use memmap2::Mmap;
 use rtrb::Producer;
 use signalsmith_stretch::Stretch;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -30,12 +32,47 @@ pub fn stem_kind_index(kind: &str) -> Option<usize> {
     STEM_KINDS.iter().position(|k| *k == kind)
 }
 
+enum StemStorage {
+    /// PCM ya decodificado (mono duplicado a estéreo o WAV no mapeable).
+    Owned(Vec<i16>),
+    /// Vista mmap sobre el chunk `data` de un WAV PCM16 estéreo/mono.
+    Mapped { map: Mmap, offset: usize },
+}
+
 pub struct StemBuffer {
     pub kind: String,
     pub slot: usize,
-    /// PCM estéreo entrelazado (L, R, L, R…).
-    pub samples: Vec<i16>,
+    storage: StemStorage,
+    /// Canales almacenados en `storage` (1 o 2; los Owned siempre son 2).
+    channels: usize,
     pub frames: usize,
+}
+
+impl StemBuffer {
+    #[inline]
+    fn raw(&self) -> &[i16] {
+        match &self.storage {
+            StemStorage::Owned(v) => v.as_slice(),
+            StemStorage::Mapped { map, offset } => {
+                // SAFETY: el loader valida PCM16 little-endian, offset par y
+                // longitud; el Mmap vive tanto como este buffer.
+                let len = self.frames * self.channels;
+                unsafe { std::slice::from_raw_parts(map.as_ptr().add(*offset) as *const i16, len) }
+            }
+        }
+    }
+
+    #[inline]
+    fn frame_at(&self, idx: usize) -> (i16, i16) {
+        let raw = self.raw();
+        let base = idx * self.channels;
+        if self.channels == 1 {
+            let s = raw[base];
+            (s, s)
+        } else {
+            (raw[base], raw[base + 1])
+        }
+    }
 }
 
 pub struct StemSet {
@@ -100,13 +137,131 @@ impl StemControls {
 
 pub enum PlayerCommand {
     SetStems(Option<Arc<StemSet>>),
+    SetStretch(Option<Box<StretchBank>>),
     Play,
     Pause,
     Stop,
     Seek(f64),
 }
 
-/// Decodifica los WAV (PCM 16 bits) producidos por el worker a memoria.
+/// Normaliza la velocidad de reproducción al rango soportado.
+pub fn clamp_speed(speed: f32) -> f32 {
+    if speed.is_finite() {
+        speed.clamp(MIN_SPEED, MAX_SPEED)
+    } else {
+        1.0
+    }
+}
+
+struct WavInfo {
+    format: u16,
+    channels: u16,
+    sample_rate: u32,
+    bits: u16,
+    data_offset: usize,
+    data_len: usize,
+}
+
+/// Parser RIFF/WAVE mínimo para localizar el chunk `data` sin decodificar muestras.
+fn parse_wav_info(bytes: &[u8]) -> Option<WavInfo> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut format: Option<u16> = None;
+    let mut channels = 0u16;
+    let mut sample_rate = 0u32;
+    let mut bits = 0u16;
+    let mut data: Option<(usize, usize)> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().ok()?) as usize;
+        let body = pos + 8;
+        if id == b"fmt " {
+            if body + 16 > bytes.len() {
+                return None;
+            }
+            format = Some(u16::from_le_bytes([bytes[body], bytes[body + 1]]));
+            channels = u16::from_le_bytes([bytes[body + 2], bytes[body + 3]]);
+            sample_rate = u32::from_le_bytes(bytes[body + 4..body + 8].try_into().ok()?);
+            bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
+        } else if id == b"data" {
+            let avail = bytes.len().saturating_sub(body);
+            data = Some((body, size.min(avail)));
+            if format.is_some() {
+                break;
+            }
+        }
+        let advance = size.checked_add(size & 1)?;
+        let next = body.checked_add(advance)?;
+        if next <= pos {
+            break;
+        }
+        pos = next;
+        if format.is_some() && data.is_some() {
+            break;
+        }
+    }
+    let format = format?;
+    let (data_offset, data_len) = data?;
+    Some(WavInfo {
+        format,
+        channels,
+        sample_rate,
+        bits,
+        data_offset,
+        data_len,
+    })
+}
+
+struct MappedStem {
+    map: Mmap,
+    offset: usize,
+    sample_rate: u32,
+    channels: usize,
+    frames: usize,
+}
+
+fn try_map_stem(path: &Path, kind: &str) -> Result<Option<MappedStem>, String> {
+    let file = File::open(path)
+        .map_err(|e| format!("No se pudo abrir el stem {kind} ({}): {e}", path.display()))?;
+    // Solo lectura: los stems son inmutables mientras están cargados.
+    let map = match unsafe { Mmap::map(&file) } {
+        Ok(map) => map,
+        Err(_) => return Ok(None),
+    };
+    let Some(info) = parse_wav_info(&map) else {
+        return Ok(None);
+    };
+    if info.format != 1 || info.bits != 16 {
+        return Err(format!(
+            "Formato de WAV no soportado en {kind}: se esperaba PCM de 16 bits."
+        ));
+    }
+    if info.channels == 0 {
+        return Err(format!("El stem {kind} no tiene canales."));
+    }
+    if info.channels > 2
+        || info.sample_rate == 0
+        || info.data_offset % 2 != 0
+        || cfg!(target_endian = "big")
+    {
+        return Ok(None);
+    }
+    let channels = info.channels as usize;
+    let frames = info.data_len / (channels * 2);
+    Ok(Some(MappedStem {
+        map,
+        offset: info.data_offset,
+        sample_rate: info.sample_rate,
+        channels,
+        frames,
+    }))
+}
+
+/// Carga los stems: usa mmap directo sobre los WAV PCM16 estéreo/mono y solo
+/// decodifica en memoria los casos no mapeables (p. ej. WAV con chunks raros).
+/// Así el kernel puede paginar y reclamar las pistas sin mantener una copia heap.
 pub fn load_stem_set(files: &[(String, PathBuf)]) -> Result<Arc<StemSet>, String> {
     if files.is_empty() {
         return Err("No hay stems para cargar.".into());
@@ -118,50 +273,70 @@ pub fn load_stem_set(files: &[(String, PathBuf)]) -> Result<Arc<StemSet>, String
         let Some(slot) = stem_kind_index(kind) else {
             continue;
         };
-        let mut reader = hound::WavReader::open(path)
-            .map_err(|e| format!("No se pudo abrir el stem {kind} ({}): {e}", path.display()))?;
-        let spec = reader.spec();
-        if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
-            return Err(format!(
-                "Formato de WAV no soportado en {kind}: se esperaba PCM de 16 bits."
-            ));
-        }
+        let (sample_rate, frames, storage, channels) =
+            if let Some(mapped) = try_map_stem(path, kind)? {
+                (
+                    mapped.sample_rate,
+                    mapped.frames,
+                    StemStorage::Mapped {
+                        map: mapped.map,
+                        offset: mapped.offset,
+                    },
+                    mapped.channels,
+                )
+            } else {
+                let mut reader = hound::WavReader::open(path).map_err(|e| {
+                    format!("No se pudo abrir el stem {kind} ({}): {e}", path.display())
+                })?;
+                let spec = reader.spec();
+                if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
+                    return Err(format!(
+                        "Formato de WAV no soportado en {kind}: se esperaba PCM de 16 bits."
+                    ));
+                }
+                let channels = spec.channels as usize;
+                if channels == 0 {
+                    return Err(format!("El stem {kind} no tiene canales."));
+                }
+                let raw: Vec<i16> = reader
+                    .samples::<i16>()
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| format!("No se pudo leer el audio de {kind}: {e}"))?;
+                let frames = raw.len() / channels;
+                let mut samples = Vec::with_capacity(frames * 2);
+                if channels == 1 {
+                    for &s in &raw[..frames] {
+                        samples.push(s);
+                        samples.push(s);
+                    }
+                } else {
+                    for frame in raw.chunks_exact(channels).take(frames) {
+                        samples.push(frame[0]);
+                        samples.push(frame[1]);
+                    }
+                }
+                (
+                    spec.sample_rate,
+                    frames,
+                    StemStorage::Owned(samples),
+                    2usize,
+                )
+            };
         if let Some(rate) = set_rate {
-            if rate != spec.sample_rate {
+            if rate != sample_rate {
                 return Err(format!(
-                    "Los stems tienen frecuencias de muestreo distintas ({rate} Hz y {} Hz).",
-                    spec.sample_rate
+                    "Los stems tienen frecuencias de muestreo distintas ({rate} Hz y {sample_rate} Hz)."
                 ));
             }
         } else {
-            set_rate = Some(spec.sample_rate);
-        }
-        let channels = spec.channels as usize;
-        if channels == 0 {
-            return Err(format!("El stem {kind} no tiene canales."));
-        }
-        let raw: Vec<i16> = reader
-            .samples::<i16>()
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("No se pudo leer el audio de {kind}: {e}"))?;
-        let frames = raw.len() / channels;
-        let mut samples = Vec::with_capacity(frames * 2);
-        if channels == 1 {
-            for &s in &raw[..frames] {
-                samples.push(s);
-                samples.push(s);
-            }
-        } else {
-            for frame in raw.chunks_exact(channels).take(frames) {
-                samples.push(frame[0]);
-                samples.push(frame[1]);
-            }
+            set_rate = Some(sample_rate);
         }
         max_frames = max_frames.max(frames);
         stems.push(StemBuffer {
             kind: kind.clone(),
             slot,
-            samples,
+            storage,
+            channels,
             frames,
         });
     }
@@ -179,8 +354,9 @@ pub fn load_stem_set(files: &[(String, PathBuf)]) -> Result<Arc<StemSet>, String
 }
 
 /// Banco de 7 instancias de Signalsmith Stretch (una por tipo de stem, estéreo)
-/// con buffers reutilizables. Se construye fuera del callback de audio.
-struct StretchBank {
+/// con buffers reutilizables. Se construye en el hilo de control y solo se
+/// instala cuando hace falta velocidad ≠ 1×.
+pub struct StretchBank {
     out_sr: u32,
     voices: Vec<Stretch>,
     input_buf: Vec<f32>,
@@ -188,6 +364,7 @@ struct StretchBank {
     preroll_buf: Vec<f32>,
     preroll_frames: usize,
     feed_pos: [f64; 7],
+    voice_active: [bool; 7],
     in_latency: usize,
     out_latency: usize,
     acc: f64,
@@ -196,7 +373,7 @@ struct StretchBank {
 }
 
 impl StretchBank {
-    fn new(out_sr: u32) -> Self {
+    pub fn new(out_sr: u32) -> Self {
         let out_sr = out_sr.max(8000);
         let mut voices = Vec::with_capacity(STEM_KINDS.len());
         for _ in 0..STEM_KINDS.len() {
@@ -211,7 +388,10 @@ impl StretchBank {
         }
         let in_latency = voices[0].input_latency();
         let out_latency = voices[0].output_latency();
-        let preroll_frames = ((out_sr as f64) * 0.25) as usize + 32;
+        // El pre-roll debe cubrir la ventana STFT usada por seek(); con las
+        // latencias reales del preset (≈0,14 s en 48 kHz) basta y ahorra
+        // rellenar de más en cada arranque/seek.
+        let preroll_frames = (in_latency + out_latency + 32).max(32);
         Self {
             out_sr,
             voices,
@@ -220,6 +400,7 @@ impl StretchBank {
             preroll_buf: vec![0.0; preroll_frames * 2],
             preroll_frames,
             feed_pos: [0.0; 7],
+            voice_active: [false; 7],
             in_latency,
             out_latency,
             acc: 0.0,
@@ -228,44 +409,54 @@ impl StretchBank {
         }
     }
 
-    fn clamp_speed(speed: f32) -> f32 {
-        if speed.is_finite() {
-            speed.clamp(MIN_SPEED, MAX_SPEED)
+    #[inline]
+    fn audible(controls: &StemControls, slot: usize, solo_any: bool) -> bool {
+        let ctrl = &controls.controls[slot];
+        if solo_any {
+            ctrl.solo.load(Ordering::Relaxed)
         } else {
-            1.0
+            !ctrl.muted.load(Ordering::Relaxed)
         }
     }
 
-    /// Prepara las voces para sonar desde `pos_frames` (frames de la fuente) a
-    /// la velocidad `speed`, alimentando el pre-roll anterior y adelantando la
+    /// Prepara una voz para sonar desde `pos_frames` (frames de la fuente) a la
+    /// velocidad `speed`, alimentando el pre-roll anterior y adelantando la
     /// lectura lo necesario para compensar la latencia del STFT.
-    fn begin(&mut self, set: &StemSet, pos_frames: f64, speed: f32) {
-        let src_ratio = set.sample_rate as f64 / self.out_sr as f64;
-        let speed = Self::clamp_speed(speed);
-        // Retardo total en frames de salida: in_lat/speed + out_lat. Adelantar
-        // la entrada esa misma cantidad (en frames de fuente) alinea la salida
-        // con la línea de tiempo de la canción.
+    fn begin_voice(&mut self, stem: &StemBuffer, pos_frames: f64, speed: f32, src_ratio: f64) {
         let ahead_out_frames = self.in_latency as f64 + self.out_latency as f64 * speed as f64;
         let ahead_src = ahead_out_frames * src_ratio;
         let start_src = pos_frames + ahead_src;
         let pre_src = self.preroll_frames as f64 * src_ratio;
+        let mut sp = start_src - pre_src;
+        let mut w = 0usize;
+        for _ in 0..self.preroll_frames {
+            let (l, r) = sample_stem(stem, sp);
+            self.preroll_buf[w] = l;
+            self.preroll_buf[w + 1] = r;
+            w += 2;
+            sp += src_ratio;
+        }
+        let voice = &mut self.voices[stem.slot];
+        voice.reset();
+        voice.seek(&self.preroll_buf, speed as f64);
+        self.feed_pos[stem.slot] = start_src;
+        self.voice_active[stem.slot] = true;
+    }
+
+    /// Prepara todas las voces audibles desde `pos_frames`. Los stems
+    /// silenciados se omiten hasta que vuelvan a ser audibles.
+    fn begin(&mut self, set: &StemSet, controls: &StemControls, pos_frames: f64, speed: f32) {
+        let src_ratio = set.sample_rate as f64 / self.out_sr as f64;
+        let speed = clamp_speed(speed);
         for voice in self.voices.iter_mut() {
             voice.reset();
         }
+        self.voice_active = [false; STEM_KINDS.len()];
+        let solo_any = controls.any_solo();
         for stem in &set.stems {
-            // Rellena el pre-roll con el audio inmediatamente anterior a start_src.
-            let mut sp = start_src - pre_src;
-            let mut w = 0usize;
-            for _ in 0..self.preroll_frames {
-                let (l, r) = sample_stem(stem, sp);
-                self.preroll_buf[w] = l;
-                self.preroll_buf[w + 1] = r;
-                w += 2;
-                sp += src_ratio;
+            if Self::audible(controls, stem.slot, solo_any) {
+                self.begin_voice(stem, pos_frames, speed, src_ratio);
             }
-            let voice = &mut self.voices[stem.slot];
-            voice.seek(&self.preroll_buf, speed as f64);
-            self.feed_pos[stem.slot] = start_src;
         }
         self.acc = 0.0;
         self.active = true;
@@ -283,7 +474,7 @@ impl StretchBank {
         speed: f32,
         pos_frames: &mut f64,
     ) {
-        let speed = Self::clamp_speed(speed);
+        let speed = clamp_speed(speed);
         self.rate = speed;
         // Cuántas muestras de entrada (a la frecuencia de salida) hay que
         // alimentar para producir `frames` muestras de salida a esta velocidad.
@@ -297,37 +488,32 @@ impl StretchBank {
         let n_in = n_in.min(MAX_INPUT_FRAMES);
         let src_ratio = set.sample_rate as f64 / self.out_sr as f64;
         let solo_any = controls.any_solo();
-        let StretchBank {
-            voices,
-            input_buf,
-            output_buf,
-            feed_pos,
-            ..
-        } = self;
+        let block_start_pos = *pos_frames;
         for stem in &set.stems {
-            let sp = &mut feed_pos[stem.slot];
+            if !Self::audible(controls, stem.slot, solo_any) {
+                // No gastar CPU en STFT de pistas silenciadas; al desmutear
+                // se re-sincroniza la voz en la posición actual.
+                self.voice_active[stem.slot] = false;
+                continue;
+            }
+            if !self.voice_active[stem.slot] {
+                self.begin_voice(stem, block_start_pos, speed, src_ratio);
+            }
+            let sp = &mut self.feed_pos[stem.slot];
             let mut src_pos = *sp;
             let mut w = 0usize;
             for _ in 0..n_in {
                 let (l, r) = sample_stem(stem, src_pos);
-                input_buf[w] = l;
-                input_buf[w + 1] = r;
+                self.input_buf[w] = l;
+                self.input_buf[w + 1] = r;
                 w += 2;
                 src_pos += src_ratio;
             }
             *sp = src_pos;
-            let voice = &mut voices[stem.slot];
-            let out_slice = &mut output_buf[..frames * 2];
-            voice.process(&input_buf[..n_in * 2], &mut *out_slice);
+            let voice = &mut self.voices[stem.slot];
+            let out_slice = &mut self.output_buf[..frames * 2];
+            voice.process(&self.input_buf[..n_in * 2], &mut *out_slice);
             let ctrl = &controls.controls[stem.slot];
-            let audible = if solo_any {
-                ctrl.solo.load(Ordering::Relaxed)
-            } else {
-                !ctrl.muted.load(Ordering::Relaxed)
-            };
-            if !audible {
-                continue;
-            }
             let gain = f32::from_bits(ctrl.gain.load(Ordering::Relaxed));
             if gain == 0.0 {
                 continue;
@@ -355,14 +541,15 @@ fn sample_stem(stem: &StemBuffer, pos: f64) -> (f32, f32) {
         return (0.0, 0.0);
     }
     let frac = (pos - idx as f64) as f32;
-    let i0 = idx * 2;
-    let l0 = stem.samples[i0] as f32 / 32768.0;
-    let r0 = stem.samples[i0 + 1] as f32 / 32768.0;
+    const SCALE: f32 = 1.0 / 32768.0;
+    let (l0i, r0i) = stem.frame_at(idx);
+    let l0 = l0i as f32 * SCALE;
+    let r0 = r0i as f32 * SCALE;
     let next = idx + 1;
     if next < stem.frames {
-        let i1 = next * 2;
-        let l1 = stem.samples[i1] as f32 / 32768.0;
-        let r1 = stem.samples[i1 + 1] as f32 / 32768.0;
+        let (l1i, r1i) = stem.frame_at(next);
+        let l1 = l1i as f32 * SCALE;
+        let r1 = r1i as f32 * SCALE;
         (l0 + (l1 - l0) * frac, r0 + (r1 - r0) * frac)
     } else {
         (l0, r0)
@@ -376,7 +563,7 @@ pub struct PlayerRuntime {
     playing: bool,
     out_sr: u32,
     speed: Arc<AtomicU32>,
-    stretch: StretchBank,
+    stretch: Option<StretchBank>,
     restart_stretch: bool,
 }
 
@@ -388,9 +575,14 @@ impl PlayerRuntime {
             playing: false,
             out_sr: out_sr.max(1),
             speed,
-            stretch: StretchBank::new(out_sr.max(1)),
+            stretch: None,
             restart_stretch: true,
         }
+    }
+
+    /// Instala un banco de Stretch preconstruido en el hilo de control.
+    pub fn set_stretch(&mut self, bank: Option<Box<StretchBank>>) {
+        self.stretch = bank.map(|b| *b);
     }
 
     pub fn handle_command(
@@ -409,6 +601,11 @@ impl PlayerRuntime {
                 self.pos_frames = 0.0;
                 self.playing = false;
                 self.restart_stretch = true;
+            }
+            PlayerCommand::SetStretch(bank) => {
+                // El control solo lo envía una vez por motor; no hay que
+                // liberar bancos anteriores dentro del callback.
+                self.stretch = bank.map(|b| *b);
             }
             PlayerCommand::Play => {
                 if let Some(set) = &self.set {
@@ -470,11 +667,13 @@ impl PlayerRuntime {
             self.playing = false;
             return;
         }
-        let speed = StretchBank::clamp_speed(f32::from_bits(self.speed.load(Ordering::Relaxed)));
+        let speed = clamp_speed(f32::from_bits(self.speed.load(Ordering::Relaxed)));
         let src_ratio = set.sample_rate as f64 / self.out_sr as f64;
         if (speed - 1.0).abs() < 1e-4 {
             // Camino directo a 1×: interpolación lineal al sample rate de salida.
-            self.stretch.active = false;
+            if let Some(stretch) = self.stretch.as_mut() {
+                stretch.active = false;
+            }
             self.restart_stretch = true;
             let solo_any = controls.any_solo();
             let step = src_ratio;
@@ -515,13 +714,19 @@ impl PlayerRuntime {
             return;
         }
 
-        // Time-stretch con Signalsmith Stretch (mantiene el tono).
-        if !self.stretch.active || self.restart_stretch {
-            self.stretch.begin(set, self.pos_frames, speed);
-            self.restart_stretch = false;
+        // Time-stretch con Signalsmith Stretch (mantiene el tono). El banco se
+        // crea en el hilo de control al pedir velocidad ≠ 1×; este camino solo
+        // existe como respaldo si la carrera de arranque lo deja vacío.
+        if self.stretch.is_none() {
+            self.stretch = Some(StretchBank::new(self.out_sr));
         }
-        self.stretch
-            .render(set, controls, frames, out, speed, &mut self.pos_frames);
+        if let Some(stretch) = self.stretch.as_mut() {
+            if !stretch.active || self.restart_stretch {
+                stretch.begin(set, controls, self.pos_frames, speed);
+                self.restart_stretch = false;
+            }
+            stretch.render(set, controls, frames, out, speed, &mut self.pos_frames);
+        }
         if self.pos_frames >= total {
             self.pos_frames = total;
             self.playing = false;
@@ -761,6 +966,121 @@ mod tests {
             rt.render_block(&controls, 441, &mut out);
         }
         assert!(rt.position_ms() > after_seek + 80.0);
+        let _ = fs::remove_dir_all(dir);
+    }
+    fn write_wav_mono(path: &PathBuf, sample_rate: u32, frames: usize, value: f32) {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(path, spec).unwrap();
+        let v = (value * 32767.0) as i16;
+        for _ in 0..frames {
+            writer.write_sample(v).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn loads_mono_wav_through_mmap_path() {
+        let dir = temp_dir("mono");
+        let stem = dir.join("drums.wav");
+        write_wav_mono(&stem, 44100, 4410, 0.5);
+        let set = load_stem_set(&[("drums".into(), stem)]).unwrap();
+        let controls = StemControls::default();
+        let mut recycle = rtrb::RingBuffer::<Option<Arc<StemSet>>>::new(4).0;
+        let mut rt = PlayerRuntime::new(Some(set), 44100, speed_atomic(1.0));
+        let mut out = vec![0.0f32; 8];
+        rt.handle_command(PlayerCommand::Play, &mut recycle);
+        rt.render_block(&controls, 4, &mut out);
+        assert!((out[0] - 0.5).abs() < 0.01, "mono left {}", out[0]);
+        assert!((out[1] - 0.5).abs() < 0.01, "mono right {}", out[1]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stretch_bank_is_lazy_until_non_unity_speed() {
+        let dir = temp_dir("lazy");
+        let drums = dir.join("drums.wav");
+        write_wav(&drums, 44100, 44100, 0.25);
+        let set = load_stem_set(&[("drums".into(), drums)]).unwrap();
+        let controls = StemControls::default();
+        let mut recycle = rtrb::RingBuffer::<Option<Arc<StemSet>>>::new(4).0;
+        let speed = speed_atomic(1.0);
+        let mut rt = PlayerRuntime::new(Some(set), 44100, Arc::clone(&speed));
+        assert!(rt.stretch.is_none());
+        let mut out = vec![0.0f32; 441 * 2];
+        rt.handle_command(PlayerCommand::Play, &mut recycle);
+        for _ in 0..3 {
+            rt.render_block(&controls, 441, &mut out);
+        }
+        assert!(rt.stretch.is_none(), "no debe crear StretchBank a 1×");
+
+        // Instalación desde el hilo de control (como hace AudioEngine) y uso real.
+        speed.store(0.75f32.to_bits(), Ordering::Relaxed);
+        rt.handle_command(
+            PlayerCommand::SetStretch(Some(Box::new(StretchBank::new(44100)))),
+            &mut recycle,
+        );
+        for _ in 0..20 {
+            rt.render_block(&controls, 441, &mut out);
+        }
+        let bank = rt.stretch.as_ref().expect("banco instalado");
+        assert!(bank.active);
+        assert!(
+            out.iter().any(|v| v.abs() > 0.05),
+            "time-stretch silencioso"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn muted_stems_skip_stretch_processing_and_resync() {
+        let dir = temp_dir("muted-stretch");
+        let guitar = dir.join("guitar.wav");
+        let drums = dir.join("drums.wav");
+        let sr = 44100u32;
+        write_wav(&guitar, sr, sr as usize * 3, 0.5);
+        write_wav(&drums, sr, sr as usize * 3, 0.25);
+        let set = load_stem_set(&[("guitar".into(), guitar), ("drums".into(), drums)]).unwrap();
+        let controls = StemControls::default();
+        let guitar_slot = stem_kind_index("guitar").unwrap();
+        let drums_slot = stem_kind_index("drums").unwrap();
+        controls.set_muted(guitar_slot, true);
+        let mut recycle = rtrb::RingBuffer::<Option<Arc<StemSet>>>::new(4).0;
+        let mut rt = PlayerRuntime::new(Some(set), 44100, speed_atomic(0.75));
+        let mut out = vec![0.0f32; 441 * 2];
+        rt.handle_command(PlayerCommand::Play, &mut recycle);
+        for _ in 0..40 {
+            rt.render_block(&controls, 441, &mut out);
+        }
+        {
+            let bank = rt.stretch.as_ref().expect("stretch");
+            assert!(!bank.voice_active[guitar_slot]);
+            assert!(bank.voice_active[drums_slot]);
+        }
+        let avg: f32 = out.iter().step_by(2).sum::<f32>() / 441.0;
+        assert!(
+            (avg - 0.25).abs() < 0.1,
+            "solo batería esperado ~0.25, avg {avg}"
+        );
+
+        controls.set_muted(guitar_slot, false);
+        for _ in 0..80 {
+            rt.render_block(&controls, 441, &mut out);
+        }
+        let bank = rt.stretch.as_ref().expect("stretch");
+        assert!(
+            bank.voice_active[guitar_slot],
+            "guitarra debe re-sincronizarse"
+        );
+        let avg2: f32 = out.iter().step_by(2).sum::<f32>() / 441.0;
+        assert!(
+            (avg2 - 0.75).abs() < 0.15,
+            "mezcla completa esperada ~0.75, avg {avg2}"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 }

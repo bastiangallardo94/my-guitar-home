@@ -132,6 +132,22 @@ export const EN: Record<string, string> = {
   'Worker listo. Los modelos se descargan la primera vez que separes pistas (necesita internet).':
     'Worker ready. Models are downloaded the first time you separate tracks (requires internet).',
 
+  'Almacenamiento': 'Storage',
+  'Uso de disco en este equipo': 'Disk usage on this device',
+  'Tabs': 'Tabs',
+  'Audio original': 'Original audio',
+  'Caché de synth': 'Synth cache',
+  'Modelos NAM/IR': 'NAM/IR models',
+  'Base de datos': 'Database',
+  'Total': 'Total',
+  'El audio, los stems y los modelos se guardan localmente. La caché de synth se limpia automáticamente al superar 256 MB y puede vaciarse ahora.':
+    'Audio, stems and models are stored locally. The synth cache is pruned automatically above 256 MB and can be cleared now.',
+  'Limpiar caché de synth': 'Clear synth cache',
+  'Limpiando…': 'Clearing…',
+  'Calculando uso de disco…': 'Calculating disk usage…',
+  'Caché de synth liberada: {size}': 'Synth cache cleared: {size}',
+  'No se pudo limpiar la caché de synth: {err}': 'Could not clear the synth cache: {err}',
+  'Modelo guardado': 'Saved model',
   // Modales rapid rig / presets
   'Rig rápido': 'Quick rig',
   'Pedalboard': 'Pedalboard',
@@ -242,8 +258,8 @@ export const EN: Record<string, string> = {
   'Quitar modelo': 'Remove model',
   'Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).':
     'No model loaded: signal passes through clean. Load a .nam file (WaveNet, LSTM, Linear, Sequential).',
-  'Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).':
-    'No IR loaded: signal passes through clean. Load an impulse response WAV (mono, up to 4096 taps).',
+  'Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 2048 taps).':
+    'No IR loaded: signal passes through clean. Load an impulse response WAV (mono, up to 2048 taps).',
   'Cargar modelo .nam': 'Load .nam model',
   'Cargar IR .wav': 'Load IR .wav',
   'Cambios en tiempo real': 'Changes in real time',
@@ -316,8 +332,8 @@ export const EN: Record<string, string> = {
     'Reduces bits and sample rate for a retro video-game sound.',
   'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo. Carga tu modelo en el inspector; sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.':
     'Neural .nam model (WaveNet, LSTM, Linear, Sequential) loaded from a file. Load your model in the inspector; without a model, signal passes through clean. Resamples if the model uses another sample rate.',
-  'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 4096 taps). Carga el IR en el inspector; sin archivo, la señal pasa limpia.':
-    'Real .wav impulse response: direct FIR convolution with your IR (mono, up to 4096 taps). Load the IR in the inspector; without a file, signal passes through clean.',
+  'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 2048 taps). Carga el IR en el inspector; sin archivo, la señal pasa limpia.':
+    'Real .wav impulse response: direct FIR convolution with your IR (mono, up to 2048 taps). Load the IR in the inspector; without a file, signal passes through clean.',
   'Papel envejecido, tinta y sombras duras. Fuzz y preset Riff Crudo.':
     'Aged paper, ink and hard shadows. Fuzz and Riff Crudo preset.',
   'Índigo, menta y sprites 8×8. Bitcrusher y preset Arcade 8-bit.':

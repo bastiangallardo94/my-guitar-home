@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::f32::consts::PI;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const MAX_NAM_CHUNK: usize = 1024;
-const MAX_IR_TAPS: usize = 4096;
+const MAX_IR_TAPS: usize = 2048;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +106,9 @@ pub enum ExtraData {
         name: String,
         detail: String,
         model: NamModel,
+        /// Runtimes ya construidos y precalentados; se reutilizan al reconstruir
+        /// la cadena de efectos en el hilo de control sin volver a analizar el modelo.
+        runtime_pool: Mutex<Vec<NamRuntime>>,
     },
     Ir {
         file_name: String,
@@ -147,8 +150,10 @@ impl ExtraData {
 pub fn load_nam_extra(bytes: &[u8], file_name: &str) -> Result<Arc<ExtraData>, String> {
     let model =
         NamModel::from_slice(bytes).map_err(|e| format!("No se pudo leer el modelo NAM: {e}"))?;
-    // Comprueba que se puede construir el runtime antes de aceptarlo.
-    NamRuntime::from_nam(&model).map_err(|e| format!("Modelo NAM no soportado: {e}"))?;
+    // Construye el runtime una sola vez: se valida aquí y queda en el pool para
+    // que el primer FxChain lo use directamente, sin doble parseo/precalentado.
+    let runtime =
+        NamRuntime::from_nam(&model).map_err(|e| format!("Modelo NAM no soportado: {e}"))?;
     let md = model.metadata_typed();
     let name = md
         .name
@@ -175,11 +180,12 @@ pub fn load_nam_extra(bytes: &[u8], file_name: &str) -> Result<Arc<ExtraData>, S
         name,
         detail,
         model,
+        runtime_pool: Mutex::new(vec![runtime]),
     }))
 }
 
 /// Carga un IR de gabinete WAV (PCM 16/24/32 o float 32), lo mezcla a mono,
-/// lo normaliza en pico y lo recorta a 4096 taps.
+/// lo normaliza en pico y lo recorta a 2048 taps.
 pub fn load_ir_extra(bytes: &[u8], file_name: &str) -> Result<Arc<ExtraData>, String> {
     let mut reader = hound::WavReader::new(Cursor::new(bytes))
         .map_err(|e| format!("No se pudo leer el WAV del IR: {e}"))?;
@@ -684,7 +690,8 @@ impl Bitcrush {
 /* --------------------------- Modelos NAM e IR --------------------------- */
 
 struct NamEffect {
-    model: NamRuntime,
+    model: Option<NamRuntime>,
+    extra: Arc<ExtraData>,
     model_sr: f64,
     host_sr: f32,
     needs_resample: bool,
@@ -698,17 +705,30 @@ struct NamEffect {
 
 impl NamEffect {
     fn new(extra: &Arc<ExtraData>, sr: f32) -> Option<Self> {
-        let ExtraData::Nam { model, .. } = extra.as_ref() else {
+        let ExtraData::Nam {
+            model,
+            runtime_pool,
+            ..
+        } = extra.as_ref()
+        else {
             return None;
         };
         let host_sr = if sr > 0.0 { sr } else { 48000.0 };
         let model_sr = model.expected_sample_rate();
-        let runtime = NamRuntime::from_nam(model).ok()?;
+        let pooled = runtime_pool.lock().ok().and_then(|mut pool| pool.pop());
+        let runtime = match pooled {
+            Some(mut rt) => {
+                rt.reset();
+                rt
+            }
+            None => NamRuntime::from_nam(model).ok()?,
+        };
         let needs_resample = (model_sr - host_sr as f64).abs() > 1.0;
         let ratio = (model_sr / host_sr as f64).max(0.01);
         let max_m = ((MAX_NAM_CHUNK as f64) * ratio).ceil() as usize + 8;
         Some(Self {
-            model: runtime,
+            model: Some(runtime),
+            extra: Arc::clone(extra),
             model_sr,
             host_sr,
             needs_resample,
@@ -718,6 +738,13 @@ impl NamEffect {
             prev_y: 0.0,
             in_buf: vec![0.0; max_m.max(MAX_NAM_CHUNK + 8)],
         })
+    }
+
+    #[inline]
+    fn process_model(&mut self, io: &mut [f32]) {
+        if let Some(model) = self.model.as_mut() {
+            model.process_buffer(io);
+        }
     }
 
     fn process_block(&mut self, buf: &mut [f32], p: &[Arc<AtomicU32>]) {
@@ -734,7 +761,7 @@ impl NamEffect {
                 for s in chunk.iter_mut() {
                     *s *= input_gain;
                 }
-                self.model.process_buffer(chunk);
+                self.process_model(chunk);
                 if mix >= 0.999 {
                     for s in chunk.iter_mut() {
                         *s *= out_gain;
@@ -795,7 +822,9 @@ impl NamEffect {
                 };
                 self.in_buf[j] = val * input_gain;
             }
-            self.model.process_buffer(&mut self.in_buf[..m]);
+            if let Some(model) = self.model.as_mut() {
+                model.process_buffer(&mut self.in_buf[..m]);
+            }
             for i in 0..n {
                 let h = (h0 + i as u64) as f64;
                 let ppos = h * ratio;
@@ -818,6 +847,23 @@ impl NamEffect {
             self.prev_y = self.in_buf[m - 1];
             self.next_model_k = k_start + m as u64;
             self.host_block_start = h0 + n as u64;
+        }
+    }
+}
+
+impl Drop for NamEffect {
+    fn drop(&mut self) {
+        // Devuelve el runtime al pool del modelo para reutilizarlo en la próxima
+        // reconstrucción de la cadena sin volver a construirlo/precalentarlo.
+        if let Some(mut runtime) = self.model.take() {
+            runtime.reset();
+            if let ExtraData::Nam { runtime_pool, .. } = self.extra.as_ref() {
+                if let Ok(mut pool) = runtime_pool.lock() {
+                    if pool.len() < 2 {
+                        pool.push(runtime);
+                    }
+                }
+            }
         }
     }
 }

@@ -42,27 +42,6 @@ pub struct ExportResult {
     pub bytes: u64,
 }
 
-fn read_wav_pcm16(path: &Path) -> Result<(u32, usize, Vec<i16>), String> {
-    let mut reader = hound::WavReader::open(path)
-        .map_err(|e| format!("No se pudo abrir el stem ({}): {e}", path.display()))?;
-    let spec = reader.spec();
-    if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
-        return Err(format!(
-            "WAV no soportado ({}): se esperaba PCM de 16 bits.",
-            path.display()
-        ));
-    }
-    let channels = spec.channels as usize;
-    if channels == 0 {
-        return Err("WAV sin canales.".into());
-    }
-    let raw: Vec<i16> = reader
-        .samples::<i16>()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("No se pudo leer el audio de {}: {e}", path.display()))?;
-    Ok((spec.sample_rate, channels, raw))
-}
-
 /// Mezcla los stems indicados y escribe el resultado en `out_path`.
 /// `format` debe ser `wav`, `flac` o `mp3`.
 pub fn export_backing(
@@ -106,23 +85,8 @@ pub fn export_backing(
         let frames = reader.len() as usize / ch;
         infos.push((kind.clone(), path.clone(), spec.sample_rate, ch, frames));
     }
-    let sample_rate = infos
-        .iter()
-        .find(|(kind, _, _, _, _)| mix.get(kind).map(|m| !m.muted).unwrap_or(true))
-        .map(|i| i.2)
-        .unwrap_or(infos[0].2);
-    let total_frames = infos.iter().map(|i| i.4).max().unwrap_or(0);
-    if total_frames == 0 {
-        return Err("Los stems están vacíos.".into());
-    }
-
     let solo_any = mix.values().any(|m| m.solo);
-    let mut acc = vec![0.0f32; total_frames * 2];
-    let mut any_audible = false;
-    for (kind, path, sr, ch, frames) in &infos {
-        if *sr != sample_rate {
-            return Err("Los stems tienen frecuencias de muestreo distintas.".into());
-        }
+    let is_audible = |kind: &str| {
         let channel = mix.get(kind).cloned().unwrap_or_default();
         let audible = if solo_any {
             channel.solo
@@ -134,27 +98,54 @@ pub fn export_backing(
         } else {
             1.0
         };
-        if !audible || gain <= 0.0 || *frames == 0 {
+        audible && gain > 0.0
+    };
+    let sample_rate = infos
+        .iter()
+        .find(|(kind, _, _, _, _)| is_audible(kind))
+        .map(|i| i.2)
+        .unwrap_or(infos[0].2);
+    let total_frames = infos.iter().map(|i| i.4).max().unwrap_or(0);
+    if total_frames == 0 {
+        return Err("Los stems están vacíos.".into());
+    }
+
+    struct MixInput {
+        kind: String,
+        reader: hound::WavReader<std::io::BufReader<std::fs::File>>,
+        ch: usize,
+        frames_done: usize,
+        frames_total: usize,
+        gain: f32,
+        buf: Vec<i16>,
+    }
+    let mut inputs: Vec<MixInput> = Vec::new();
+    for (kind, path, sr, ch, frames) in &infos {
+        if *sr != sample_rate {
+            return Err("Los stems tienen frecuencias de muestreo distintas.".into());
+        }
+        if !is_audible(kind) || *frames == 0 {
             continue;
         }
-        any_audible = true;
-        let (_, _, raw) = read_wav_pcm16(path)?;
-        if *ch == 1 {
-            for i in 0..*frames {
-                let s = raw[i] as f32 / 32768.0 * gain;
-                acc[i * 2] += s;
-                acc[i * 2 + 1] += s;
-            }
+        let channel = mix.get(kind).cloned().unwrap_or_default();
+        let gain = if channel.gain.is_finite() {
+            channel.gain.clamp(0.0, 2.0)
         } else {
-            for i in 0..*frames {
-                let l = raw[i * *ch] as f32 / 32768.0 * gain;
-                let r = raw[i * *ch + 1] as f32 / 32768.0 * gain;
-                acc[i * 2] += l;
-                acc[i * 2 + 1] += r;
-            }
-        }
+            1.0
+        };
+        let reader = hound::WavReader::open(path)
+            .map_err(|e| format!("No se pudo abrir el stem {kind}: {e}"))?;
+        inputs.push(MixInput {
+            kind: kind.clone(),
+            reader,
+            ch: *ch,
+            frames_done: 0,
+            frames_total: *frames,
+            gain,
+            buf: Vec::new(),
+        });
     }
-    if !any_audible {
+    if inputs.is_empty() {
         return Err("La mezcla no tiene ningún stem audible: activa al menos uno.".into());
     }
 
@@ -172,11 +163,57 @@ pub fn export_backing(
     };
     let mut writer = hound::WavWriter::create(&temp_wav, spec)
         .map_err(|e| format!("No se pudo crear el WAV de exportación: {e}"))?;
-    for frame in acc.chunks_exact(2) {
-        let l = (frame[0].clamp(-1.0, 1.0) * 32767.0) as i16;
-        let r = (frame[1].clamp(-1.0, 1.0) * 32767.0) as i16;
-        writer.write_sample(l).map_err(|e| e.to_string())?;
-        writer.write_sample(r).map_err(|e| e.to_string())?;
+    // Mezcla por bloques: evita reservar un acumulador f32 del tamaño completo
+    // de la canción y leer cada stem entero en memoria.
+    const BLOCK_FRAMES: usize = 4096;
+    let mut acc = vec![0.0f32; BLOCK_FRAMES * 2];
+    let mut done = 0usize;
+    while done < total_frames {
+        let n = (total_frames - done).min(BLOCK_FRAMES);
+        acc[..n * 2].fill(0.0);
+        for input in &mut inputs {
+            if input.frames_done >= input.frames_total {
+                continue;
+            }
+            let available = (input.frames_total - input.frames_done).min(n);
+            let values = available * input.ch;
+            input.buf.clear();
+            {
+                let mut samples = input.reader.samples::<i16>();
+                for _ in 0..values {
+                    match samples.next() {
+                        Some(Ok(v)) => input.buf.push(v),
+                        Some(Err(e)) => {
+                            return Err(format!("No se pudo leer el audio de {}: {e}", input.kind))
+                        }
+                        None => break,
+                    }
+                }
+            }
+            let available = (input.buf.len() / input.ch).min(available);
+            if input.ch == 1 {
+                for i in 0..available {
+                    let s = input.buf[i] as f32 / 32768.0 * input.gain;
+                    acc[i * 2] += s;
+                    acc[i * 2 + 1] += s;
+                }
+            } else {
+                for i in 0..available {
+                    let l = input.buf[i * input.ch] as f32 / 32768.0 * input.gain;
+                    let r = input.buf[i * input.ch + 1] as f32 / 32768.0 * input.gain;
+                    acc[i * 2] += l;
+                    acc[i * 2 + 1] += r;
+                }
+            }
+            input.frames_done += available;
+        }
+        for frame in acc[..n * 2].chunks_exact(2) {
+            let l = (frame[0].clamp(-1.0, 1.0) * 32767.0) as i16;
+            let r = (frame[1].clamp(-1.0, 1.0) * 32767.0) as i16;
+            writer.write_sample(l).map_err(|e| e.to_string())?;
+            writer.write_sample(r).map_err(|e| e.to_string())?;
+        }
+        done += n;
     }
     writer.finalize().map_err(|e| e.to_string())?;
 
