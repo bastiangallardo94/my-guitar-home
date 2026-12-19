@@ -6,8 +6,9 @@ use mgh_core::{
     AudioInfo, CatalogSong, ImportTabInput, Library, PracticeStats, Song, StemConfig,
     StemJobStatus, StemManager,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -175,6 +176,120 @@ async fn delete_song(state: State<'_, AppState>, id: String) -> Result<(), Strin
     tauri::async_runtime::spawn_blocking(move || library.delete_song(&id))
         .await
         .map_err(|e| format!("No se pudo borrar la canción: {e}"))?
+}
+
+fn downloads_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .download_dir()
+        .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")))
+        .map_err(|e| format!("No se pudo localizar la carpeta de descargas: {e}"))
+}
+
+fn is_tab_file_name(name: &str) -> bool {
+    matches!(
+        name.rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "gp" | "gp3"
+            | "gp4"
+            | "gp5"
+            | "gp6"
+            | "gp7"
+            | "gp8"
+            | "gpx"
+            | "musicxml"
+            | "mxl"
+            | "xml"
+            | "capx"
+            | "alphatex"
+            | "tex"
+    )
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadTabInfo {
+    path: String,
+    file_name: String,
+    modified_ms: u64,
+    size: u64,
+}
+
+/// Localiza la tab soportada más reciente en la carpeta de descargas del usuario.
+/// La descarga en sí la hace el usuario manualmente (p. ej. botón Download de
+/// Songsterr); la app solo lee el archivo ya descargado.
+#[tauri::command]
+fn latest_download_tab(app: tauri::AppHandle) -> Result<Option<DownloadTabInfo>, String> {
+    let dir = downloads_dir(&app)?;
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(None);
+    };
+    let mut best: Option<(SystemTime, DownloadTabInfo)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() == 0 || meta.len() > 100 * 1024 * 1024 {
+            continue;
+        }
+        let Some(file_name) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        if !is_tab_file_name(&file_name) {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        let modified_ms = modified
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let info = DownloadTabInfo {
+            path: path.display().to_string(),
+            file_name,
+            modified_ms,
+            size: meta.len(),
+        };
+        if best
+            .as_ref()
+            .map(|(time, _)| modified > *time)
+            .unwrap_or(true)
+        {
+            best = Some((modified, info));
+        }
+    }
+    Ok(best.map(|(_, info)| info))
+}
+
+/// Lee una tab de la carpeta de descargas (solo archivos dentro de ella).
+#[tauri::command]
+async fn read_download_tab(app: tauri::AppHandle, path: String) -> Result<Response, String> {
+    let dir = downloads_dir(&app)?;
+    let canonical_dir = std::fs::canonicalize(&dir)
+        .map_err(|e| format!("No se pudo abrir la carpeta de descargas: {e}"))?;
+    let canonical_file = std::fs::canonicalize(Path::new(&path))
+        .map_err(|e| format!("No se encontró la descarga: {e}"))?;
+    if canonical_file.parent() != Some(canonical_dir.as_path()) {
+        return Err("Solo se pueden importar archivos de la carpeta de descargas.".into());
+    }
+    let name = canonical_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if !is_tab_file_name(name) {
+        return Err("La descarga no es un formato de tab soportado.".into());
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(canonical_file))
+        .await
+        .map_err(|e| format!("No se pudo leer la descarga: {e}"))?
+        .map_err(|e| format!("No se pudo leer la descarga: {e}"))?;
+    Ok(Response::new(bytes))
 }
 
 #[tauri::command]
@@ -798,6 +913,8 @@ pub fn run() {
             list_songs,
             import_tab,
             get_tab_data,
+            latest_download_tab,
+            read_download_tab,
             delete_song,
             search_catalog,
             list_audio_devices,

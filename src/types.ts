@@ -172,6 +172,13 @@ export interface ExportResult {
   bytes: number;
 }
 
+export interface DownloadTabInfo {
+  path: string;
+  fileName: string;
+  modifiedMs: number;
+  size: number;
+}
+
 export interface StorageUsage {
   tabsBytes: number;
   audioBytes: number;

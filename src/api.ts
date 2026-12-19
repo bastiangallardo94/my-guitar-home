@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, StorageUsage, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
+import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, DownloadTabInfo, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, StorageUsage, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -20,6 +20,13 @@ export const api = {
         ),
       },
     }),
+  latestDownloadTab: () => invoke<DownloadTabInfo | null>('latest_download_tab'),
+  readDownloadTab: async (path: string): Promise<Uint8Array> => {
+    const raw = await invoke<ArrayBuffer | Uint8Array | number[]>('read_download_tab', { path });
+    if (raw instanceof Uint8Array) return raw;
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    return new Uint8Array(raw);
+  },
   getTabData: async (id: string): Promise<Uint8Array> => {
     const raw = await invoke<ArrayBuffer | Uint8Array | number[]>('get_tab_data', { id });
     if (raw instanceof Uint8Array) return raw;

@@ -40,6 +40,26 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
     };
   }, [songs]);
 
+  async function importBytes(fileName: string, bytes: Uint8Array): Promise<boolean> {
+    // alphaTab se carga bajo demanda: solo al importar o abrir Práctica.
+    let meta: ParsedTab = { title: fileName.replace(/\.[^.]+$/, ''), artist: '', tracks: [] };
+    try {
+      const { parseTabMetadata } = await import('../lib/alpha');
+      meta = parseTabMetadata(bytes);
+    } catch (err) {
+      onNotify(t('No se pudo leer «{name}» como tab: {err}', { name: fileName, err: String(err) }));
+      return false;
+    }
+    await api.importTab({
+      fileName,
+      data: bytes,
+      title: meta.title || fileName.replace(/\.[^.]+$/, ''),
+      artist: meta.artist,
+      tracks: meta.tracks.map((t) => ({ ...t, instrument: normalizeInstrument(t.instrument) })),
+    });
+    return true;
+  }
+
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setBusy(true);
@@ -47,23 +67,7 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
     for (const file of Array.from(files)) {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        // alphaTab se carga bajo demanda: solo al importar o abrir Práctica.
-        let meta: ParsedTab = { title: file.name.replace(/\.[^.]+$/, ''), artist: '', tracks: [] };
-        try {
-          const { parseTabMetadata } = await import('../lib/alpha');
-          meta = parseTabMetadata(bytes);
-        } catch (err) {
-          onNotify(t('No se pudo leer «{name}» como tab: {err}', { name: file.name, err: String(err) }));
-          continue;
-        }
-        await api.importTab({
-          fileName: file.name,
-          data: bytes,
-          title: meta.title || file.name.replace(/\.[^.]+$/, ''),
-          artist: meta.artist,
-          tracks: meta.tracks.map((t) => ({ ...t, instrument: normalizeInstrument(t.instrument) })),
-        });
-        imported += 1;
+        if (await importBytes(file.name, bytes)) imported += 1;
       } catch (err) {
         onNotify(t('Error al importar «{name}»: {err}', { name: file.name, err: String(err) }));
       }
@@ -72,6 +76,27 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
     setBusy(false);
     if (inputRef.current) inputRef.current.value = '';
     if (imported > 0) onNotify(imported === 1 ? t('Tab importada a tu biblioteca.') : t('{count} tabs importadas a tu biblioteca.', { count: imported }));
+  }
+
+  async function handleLatestDownload() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const info = await api.latestDownloadTab();
+      if (!info) {
+        onNotify(t('No se encontró ninguna tab descargada en la carpeta de descargas.'));
+        return;
+      }
+      const bytes = await api.readDownloadTab(info.path);
+      if (await importBytes(info.fileName, bytes)) {
+        await onRefresh();
+        onNotify(t('Importada la descarga más reciente: {name}', { name: info.fileName }));
+      }
+    } catch (err) {
+      onNotify(t('No se pudo importar la última descarga: {err}', { err: String(err) }));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleDelete(song: Song) {
@@ -95,6 +120,9 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
         </div>
         <div className="head-actions">
           <input ref={inputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void handleFiles(e.target.files)} />
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void handleLatestDownload()}>
+            {t('Importar última descarga')}
+          </button>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => inputRef.current?.click()}>
             {busy ? t('Importando…') : t('+ Importar tab')}
           </button>

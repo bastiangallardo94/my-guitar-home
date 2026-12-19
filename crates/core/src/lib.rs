@@ -853,6 +853,25 @@ impl Library {
         if input.data.is_empty() {
             return Err("El archivo de tab está vacío.".into());
         }
+        let sha = format!("{:x}", Sha256::digest(&input.data));
+        // Si el mismo archivo ya está en la biblioteca (p. ej. volver a importar
+        // una descarga de Songsterr), reutiliza la canción existente y conserva
+        // su progreso, rig asignado y stems.
+        let existing_id: Option<String> = {
+            let conn = self.connect()?;
+            conn.query_row(
+                "SELECT id FROM songs WHERE tab_sha256 = ?1 LIMIT 1",
+                params![sha],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+        };
+        if let Some(existing_id) = existing_id {
+            if let Some(song) = self.list_songs()?.into_iter().find(|s| s.id == existing_id) {
+                return Ok(song);
+            }
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let tab_format = tab_format_from_name(&input.file_name);
         let file_name = sanitize_file_name(&input.file_name, &tab_format);
@@ -861,7 +880,6 @@ impl Library {
         let stored_path = song_dir.join(&file_name);
         fs::write(&stored_path, &input.data)
             .map_err(|e| format!("No se pudo escribir el tab: {e}"))?;
-        let sha = format!("{:x}", Sha256::digest(&input.data));
         let title = if input.title.trim().is_empty() {
             "Sin título".to_string()
         } else {
@@ -1273,6 +1291,20 @@ mod tests {
         assert_eq!(song.tracks.len(), 2);
         let list = lib.list_songs().expect("list");
         assert_eq!(list.len(), 1);
+        let duplicate = lib
+            .import_tab(ImportTabInput {
+                file_name: "otro_nombre.gp5".into(),
+                data: vec![1, 2, 3, 4],
+                title: "Otro".into(),
+                artist: "".into(),
+                tracks: vec![],
+            })
+            .expect("duplicate");
+        assert_eq!(
+            duplicate.id, song.id,
+            "importar el mismo archivo no duplica"
+        );
+        assert_eq!(lib.list_songs().expect("list-dedupe").len(), 1);
         let data = lib.get_tab_data(&song.id).expect("get");
         assert_eq!(data.data, vec![1, 2, 3, 4]);
         assert_eq!(data.file_name, "mi_riff.gp5");

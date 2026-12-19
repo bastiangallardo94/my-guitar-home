@@ -81,7 +81,7 @@ export default function SearchView({ songs, onPractice, onNotify }: Props) {
       </header>
 
       <div className="notice">
-        {t('¿Tienes Songsterr Plus? Abre la canción en Songsterr, despliega el panel del reproductor y elige Download tab → Guitar Pro o MusicXML; después importa el archivo descargado en Biblioteca. La app no automatiza descargas de Songsterr.')}
+        {t('¿Tienes Songsterr Plus? Abre la canción en Songsterr, despliega el panel del reproductor y elige Download tab → Guitar Pro o MusicXML; después pulsa «Importar última descarga» en Biblioteca. La app no automatiza descargas de Songsterr.')}
       </div>
 
       <form className="card search-card" onSubmit={(e) => void runSearch(e)}>
