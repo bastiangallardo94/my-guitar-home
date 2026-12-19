@@ -36,9 +36,10 @@ Ya hay una primera rebanada funcional de la app de escritorio (**Tauri 2 + React
 - **Biblioteca local:** importa `.gp3–.gp8`, `.gpx`, `.gp`, `.musicxml/.mxl`, `.xml`, `.capx` y `.alphatex`; extrae título, artista y pistas con alphaTab y guarda el archivo + metadatos en SQLite (`<app_data_dir>/library.db` y `tabs/`). Eliminar con confirmación.
 - **Práctica:** render de la tablatura con alphaTab 1.9, selector de pista, reproducción con el SoundFont incluido (Sonivox), pausa/stop, velocidad 0.5×–1.25×, bucle y cursor.
 - **Buscar:** coincidencias locales + catálogo público de Songsterr (`/api/search`) con filtros de instrumento/dificultad y botón «Ver en Songsterr» que abre la ficha en el navegador.
-- **Guitarra:** enumeración de dispositivos de entrada/salida con CPAL y **medidor de nivel en vivo** de la interfaz (probado con el flujo de la Scarlett 2i2).
+- **Guitarra — motor de audio nativo (CPAL):** captura la entrada (p. ej. Scarlett 2i2), la pasa por la cadena de efectos DSP en tiempo real y la mezcla a la salida elegida; ganancias de entrada/salida y medidores de entrada y salida. Probado en duplex con la Scarlett 2i2 4th Gen.
+- **Pedalboard:** 12 efectos DSP propios en Rust (`gate`, `comp`, `drive`, `distortion`, `eq`, `chorus`, `delay`, `reverb`, `amp`, `cab`, `fuzz`, `bitcrush`), 7 presets (Clean, Crunch (Mi rig), Lead, Ambient, Riff Crudo, Arcade 8-bit, Crudo B/N), bypass, parámetros en tiempo real sin locks, mover con ← →, añadir/quitar pedales y persistencia local del rig.
 - **Ajustes:** dispositivos detectados, versión y licencia.
-- **Siguiente iteración:** audio de la canción + separación de stems (worker + modelos), mezcla stems/MIDI, motor de audio nativo completo (transporte/synth propios), cadena FX/pedalboard con temas, afinador, presets y empaquetado final.
+- **Siguiente iteración:** separación de stems (worker Python + `htdemucs_6s`), audio de la canción y mezcla con el motor nativo, transporte/synth propio para la tab, NAM/IR reales, afinador, temas de pedales en la app y empaquetado final.
 
 ### Cómo ejecutar en desarrollo
 
@@ -50,11 +51,13 @@ npm install
 npm run tauri dev            # abre la app de escritorio
 # otras comprobaciones
 npm run build                # typecheck + build del frontend
-cargo test -p mgh-core       # pruebas de biblioteca/catálogo (slug, afinaciones, import)
+cargo test -p mgh-core -p mgh-dsp   # pruebas de biblioteca/catálogo y de la cadena DSP
+cargo run -p mgh-audio --example devices        # lista dispositivos de audio (CPAL)
+cargo run -p mgh-audio --example engine_smoke   # prueba silenciosa del motor (entrada→FX→salida)
 cargo build -p my-guitar-home
 ```
 
-Estructura: `src/` (UI React + alphaTab + estilos), `src-tauri/` (shell Tauri, comandos IPC), `crates/core` (SQLite, importación, catálogo Songsterr), `crates/audio-engine` (CPAL, entrada y medidor), `fixtures/` (tab original de prueba en MusicXML). El arte SVG de los pedales también está copiado en `public/img/pedals/` para la vista Guitarra.
+Estructura: `src/` (UI React + alphaTab + estilos), `src-tauri/` (shell Tauri, comandos IPC), `crates/core` (SQLite, importación, catálogo Songsterr), `crates/dsp` (efectos y cadena en tiempo real), `crates/audio-engine` (CPAL, motor entrada→FX→salida), `fixtures/` (tab original de prueba en MusicXML). El arte SVG de los pedales también está copiado en `public/img/pedals/` para la vista Guitarra.
 
 ## Documentación
 

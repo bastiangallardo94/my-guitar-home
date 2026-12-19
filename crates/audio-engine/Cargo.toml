@@ -7,3 +7,5 @@ license = "GPL-3.0-or-later"
 [dependencies]
 cpal = "0.17"
 serde = { version = "1", features = ["derive"] }
+mgh-dsp = { path = "../dsp" }
+rtrb = "0.3"

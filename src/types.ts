@@ -69,3 +69,18 @@ export interface AppInfo {
   version: string;
   license: string;
 }
+
+export interface EngineInfo {
+  running: boolean;
+  inputDevice?: string | null;
+  outputDevice?: string | null;
+  sampleRate?: number | null;
+  inputChannels?: number | null;
+  outputChannels?: number | null;
+  error?: string | null;
+}
+
+export interface Levels {
+  input: number;
+  output: number;
+}

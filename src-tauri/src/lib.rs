@@ -1,4 +1,4 @@
-use mgh_audio::AudioEngine;
+use mgh_audio::{AudioEngine, EngineInfo, FxNodeSpec, Levels};
 use mgh_core::{CatalogSong, ImportTabInput, Library, Song, TabData};
 use tauri::{Manager, State};
 
@@ -42,22 +42,51 @@ fn list_audio_devices(state: State<AppState>) -> mgh_audio::AudioDevices {
 }
 
 #[tauri::command]
-fn start_input_meter(
+fn start_audio(
     state: State<AppState>,
-    device: Option<String>,
-    gain: Option<f32>,
-) -> Result<(), String> {
-    state.audio.start_input(device, gain.unwrap_or(1.0))
+    input: Option<String>,
+    output: Option<String>,
+    input_gain: Option<f32>,
+    master_gain: Option<f32>,
+) -> Result<EngineInfo, String> {
+    state
+        .audio
+        .start_processing(input, output, input_gain, master_gain)
 }
 
 #[tauri::command]
-fn stop_input_meter(state: State<AppState>) {
-    state.audio.stop_input();
+fn stop_audio(state: State<AppState>) {
+    state.audio.stop_processing();
 }
 
 #[tauri::command]
-fn get_input_level(state: State<AppState>) -> f32 {
-    state.audio.level()
+fn audio_status(state: State<AppState>) -> EngineInfo {
+    state.audio.info()
+}
+
+#[tauri::command]
+fn audio_levels(state: State<AppState>) -> Levels {
+    state.audio.levels()
+}
+
+#[tauri::command]
+fn set_audio_gains(state: State<AppState>, input_gain: f32, master_gain: f32) {
+    state.audio.set_gains(input_gain, master_gain);
+}
+
+#[tauri::command]
+fn set_fx_chain(state: State<AppState>, nodes: Vec<FxNodeSpec>) -> Result<(), String> {
+    state.audio.set_fx_chain(&nodes)
+}
+
+#[tauri::command]
+fn set_fx_param(state: State<AppState>, id: String, key: String, value: f32) -> Result<(), String> {
+    state.audio.set_fx_param(&id, &key, value)
+}
+
+#[tauri::command]
+fn set_fx_bypass(state: State<AppState>, id: String, enabled: bool) -> Result<(), String> {
+    state.audio.set_fx_bypass(&id, enabled)
 }
 
 #[tauri::command]
@@ -89,9 +118,14 @@ pub fn run() {
             delete_song,
             search_catalog,
             list_audio_devices,
-            start_input_meter,
-            stop_input_meter,
-            get_input_level,
+            start_audio,
+            stop_audio,
+            audio_status,
+            audio_levels,
+            set_audio_gains,
+            set_fx_chain,
+            set_fx_param,
+            set_fx_bypass,
             app_info
         ])
         .run(tauri::generate_context!())

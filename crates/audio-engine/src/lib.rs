@@ -1,13 +1,19 @@
-//! Motor de audio nativo (primera rebanada): enumeración de dispositivos CPAL y
-//! medidor de entrada en vivo para la guitarra. El motor completo (transporte,
-//! stems, synth, cadena FX) se construye sobre este mismo hilo/crate.
+//! Motor de audio nativo (CPAL): captura la guitarra, la pasa por la cadena de
+//! efectos DSP en tiempo real y la mezcla a la salida. Sin locks ni
+//! asignaciones dentro de los callbacks: ring buffers SPSC (`rtrb`) y
+//! parámetros en atómicos.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Device, SampleFormat, StreamConfig, SupportedStreamConfig};
+pub use mgh_dsp::FxNodeSpec;
+use mgh_dsp::{EffectKind, FxChain, PreparedNode};
+use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -20,31 +26,105 @@ pub struct AudioDevices {
     pub default_sample_rate: Option<u32>,
 }
 
-fn store_peak(level: &AtomicU32, peak: f32) {
-    let clamped = peak.abs().clamp(0.0, 1.0);
-    level.store(clamped.to_bits(), Ordering::Relaxed);
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineInfo {
+    pub running: bool,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub sample_rate: Option<u32>,
+    pub input_channels: Option<u16>,
+    pub output_channels: Option<u16>,
+    pub error: Option<String>,
 }
 
-fn input_peak_f32(data: &[f32]) -> f32 {
-    data.iter().fold(0.0f32, |acc, s| acc.max(s.abs()))
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Levels {
+    pub input: f32,
+    pub output: f32,
 }
-fn input_peak_i16(data: &[i16]) -> f32 {
-    data.iter()
-        .fold(0.0f32, |acc, s| acc.max((*s as f32 / 32768.0).abs()))
+
+struct NodeHandles {
+    bypass: Arc<AtomicBool>,
+    params: HashMap<String, Arc<AtomicU32>>,
 }
-fn input_peak_u16(data: &[u16]) -> f32 {
-    data.iter().fold(0.0f32, |acc, s| {
-        acc.max(((*s as f32 - 32768.0) / 32768.0).abs())
+
+#[derive(Default)]
+struct FxStore {
+    /// Última especificación normalizada (con valores por defecto rellenos).
+    specs: Vec<FxNodeSpec>,
+    handles: HashMap<String, NodeHandles>,
+}
+
+struct BuiltChain {
+    prepared: Vec<PreparedNode>,
+    specs: Vec<FxNodeSpec>,
+    handles: HashMap<String, NodeHandles>,
+}
+
+fn build_chain(specs: &[FxNodeSpec]) -> Result<BuiltChain, String> {
+    let mut prepared = Vec::with_capacity(specs.len());
+    let mut handles = HashMap::new();
+    let mut normalized = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let kind = EffectKind::parse(&spec.kind)
+            .ok_or_else(|| format!("Efecto desconocido: {}", spec.kind))?;
+        let keys = kind.param_keys();
+        let defaults = kind.defaults();
+        let bypass = Arc::new(AtomicBool::new(!spec.enabled));
+        let mut params_map = HashMap::new();
+        let mut vec = Vec::with_capacity(keys.len());
+        let mut norm_params = BTreeMap::new();
+        for (i, key) in keys.iter().enumerate() {
+            let value = spec
+                .params
+                .get(*key)
+                .copied()
+                .filter(|v| v.is_finite())
+                .unwrap_or(defaults[i]);
+            let atomic = Arc::new(AtomicU32::new(value.to_bits()));
+            params_map.insert((*key).to_string(), Arc::clone(&atomic));
+            vec.push(atomic);
+            norm_params.insert((*key).to_string(), value);
+        }
+        prepared.push(PreparedNode {
+            kind,
+            bypass: Arc::clone(&bypass),
+            params: vec,
+        });
+        handles.insert(
+            spec.id.clone(),
+            NodeHandles {
+                bypass,
+                params: params_map,
+            },
+        );
+        normalized.push(FxNodeSpec {
+            id: spec.id.clone(),
+            kind: spec.kind.clone(),
+            enabled: spec.enabled,
+            params: norm_params,
+        });
+    }
+    Ok(BuiltChain {
+        prepared,
+        specs: normalized,
+        handles,
     })
-}
-fn input_peak_i32(data: &[i32]) -> f32 {
-    data.iter()
-        .fold(0.0f32, |acc, s| acc.max((*s as f32 / 2147483648.0).abs()))
 }
 
 pub struct AudioEngine {
-    level: Arc<AtomicU32>,
-    stop_tx: Mutex<Option<mpsc::Sender<()>>>,
+    meter_in: Arc<AtomicU32>,
+    meter_out: Arc<AtomicU32>,
+    gain_in: Arc<AtomicU32>,
+    gain_out: Arc<AtomicU32>,
+    stop_tx: Mutex<Option<Sender<()>>>,
+    join: Mutex<Option<JoinHandle<()>>>,
+    chain_tx: Mutex<Option<Producer<FxChain>>>,
+    old_rx: Mutex<Option<Consumer<FxChain>>>,
+    info: Mutex<EngineInfo>,
+    store: Mutex<FxStore>,
 }
 
 impl Default for AudioEngine {
@@ -53,11 +133,192 @@ impl Default for AudioEngine {
     }
 }
 
+fn device_name(device: &Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_string())
+}
+
+fn find_device(host: &cpal::Host, name: Option<&str>, input: bool) -> Option<Device> {
+    let default = if input {
+        host.default_input_device()
+    } else {
+        host.default_output_device()
+    };
+    let Some(wanted) = name.filter(|n| !n.trim().is_empty()) else {
+        return default;
+    };
+    if default.as_ref().and_then(device_name).as_deref() == Some(wanted) {
+        return default;
+    }
+    let devices = if input {
+        host.input_devices().ok()
+    } else {
+        host.output_devices().ok()
+    };
+    if let Some(found) =
+        devices.and_then(|mut list| list.find(|d| device_name(d).as_deref() == Some(wanted)))
+    {
+        return Some(found);
+    }
+    // Algunos hosts (ALSA/PipeWire) exponen el predeterminado con un nombre que
+    // no aparece en la enumeración de dispositivos concretos.
+    if wanted.to_lowercase().contains("default") {
+        return default;
+    }
+    None
+}
+
+trait InSample: Copy + Send + 'static {
+    fn to_f32(self) -> f32;
+}
+impl InSample for f32 {
+    fn to_f32(self) -> f32 {
+        self
+    }
+}
+impl InSample for i16 {
+    fn to_f32(self) -> f32 {
+        self as f32 / 32768.0
+    }
+}
+impl InSample for u16 {
+    fn to_f32(self) -> f32 {
+        (self as f32 - 32768.0) / 32768.0
+    }
+}
+impl InSample for i32 {
+    fn to_f32(self) -> f32 {
+        self as f32 / 2147483648.0
+    }
+}
+
+trait OutSample: Copy + Send + 'static {
+    fn from_f32(v: f32) -> Self;
+}
+impl OutSample for f32 {
+    fn from_f32(v: f32) -> Self {
+        v
+    }
+}
+impl OutSample for i16 {
+    fn from_f32(v: f32) -> Self {
+        (v.clamp(-1.0, 1.0) * 32767.0) as i16
+    }
+}
+impl OutSample for u16 {
+    fn from_f32(v: f32) -> Self {
+        ((v.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16
+    }
+}
+impl OutSample for i32 {
+    fn from_f32(v: f32) -> Self {
+        (v.clamp(-1.0, 1.0) * 2147483647.0) as i32
+    }
+}
+
+fn build_input_stream<T: InSample + cpal::SizedSample>(
+    device: &Device,
+    config: &StreamConfig,
+    mut producer: Producer<f32>,
+    meter: Arc<AtomicU32>,
+    gain: Arc<AtomicU32>,
+) -> Result<cpal::Stream, cpal::BuildStreamError> {
+    let channels = config.channels.max(1) as usize;
+    let err_meter = Arc::clone(&meter);
+    device.build_input_stream(
+        config,
+        move |data: &[T], _| {
+            let g = f32::from_bits(gain.load(Ordering::Relaxed));
+            let mut peak = 0f32;
+            for frame in data.chunks(channels) {
+                let sample = frame[0].to_f32() * g;
+                peak = peak.max(sample.abs());
+                let _ = producer.push(sample.clamp(-4.0, 4.0));
+            }
+            meter.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        },
+        move |_err| {
+            err_meter.store(0f32.to_bits(), Ordering::Relaxed);
+        },
+        None,
+    )
+}
+
+fn build_output_stream<T: OutSample + cpal::SizedSample>(
+    device: &Device,
+    config: &StreamConfig,
+    mut consumer: Consumer<f32>,
+    mut chain: FxChain,
+    mut chain_rx: Consumer<FxChain>,
+    mut old_tx: Producer<FxChain>,
+    meter: Arc<AtomicU32>,
+    gain: Arc<AtomicU32>,
+) -> Result<cpal::Stream, cpal::BuildStreamError> {
+    let channels = config.channels.max(1) as usize;
+    let err_meter = Arc::clone(&meter);
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _| {
+            // Intercambio de cadena sin locks: la cadena vieja vuelve al hilo de control.
+            while let Ok(new_chain) = chain_rx.pop() {
+                let old = std::mem::replace(&mut chain, new_chain);
+                if let Err(err) = old_tx.push(old) {
+                    drop(err);
+                }
+            }
+            let g = f32::from_bits(gain.load(Ordering::Relaxed));
+            let mut peak = 0f32;
+            for frame in data.chunks_mut(channels) {
+                let input = consumer.pop().unwrap_or(0.0);
+                let processed = chain.process(input);
+                let out = (processed * g).clamp(-1.0, 1.0);
+                peak = peak.max(out.abs());
+                for sample in frame.iter_mut() {
+                    *sample = T::from_f32(out);
+                }
+            }
+            meter.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        },
+        move |_err| {
+            err_meter.store(0f32.to_bits(), Ordering::Relaxed);
+        },
+        None,
+    )
+}
+
+fn choose_output_config(
+    device: &Device,
+    target_rate: u32,
+) -> Result<SupportedStreamConfig, String> {
+    if let Ok(default) = device.default_output_config() {
+        if default.sample_rate() == target_rate {
+            return Ok(default);
+        }
+    }
+    if let Ok(ranges) = device.supported_output_configs() {
+        for range in ranges {
+            if range.min_sample_rate() <= target_rate && range.max_sample_rate() >= target_rate {
+                return Ok(range.with_sample_rate(target_rate));
+            }
+        }
+    }
+    Err(format!(
+        "El dispositivo de salida no admite {target_rate} Hz (la entrada usa esa frecuencia). Elige una salida compatible o ajusta la frecuencia en PipeWire/ALSA."
+    ))
+}
+
 impl AudioEngine {
     pub fn new() -> Self {
         Self {
-            level: Arc::new(AtomicU32::new(0)),
+            meter_in: Arc::new(AtomicU32::new(0)),
+            meter_out: Arc::new(AtomicU32::new(0)),
+            gain_in: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            gain_out: Arc::new(AtomicU32::new(1.0f32.to_bits())),
             stop_tx: Mutex::new(None),
+            join: Mutex::new(None),
+            chain_tx: Mutex::new(None),
+            old_rx: Mutex::new(None),
+            info: Mutex::new(EngineInfo::default()),
+            store: Mutex::new(FxStore::default()),
         }
     }
 
@@ -65,28 +326,16 @@ impl AudioEngine {
         let host = cpal::default_host();
         let mut inputs: Vec<String> = host
             .input_devices()
-            .map(|devices| {
-                devices
-                    .filter_map(|d| d.description().ok().map(|desc| desc.name().to_string()))
-                    .collect()
-            })
+            .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
             .unwrap_or_default();
         let mut outputs: Vec<String> = host
             .output_devices()
-            .map(|devices| {
-                devices
-                    .filter_map(|d| d.description().ok().map(|desc| desc.name().to_string()))
-                    .collect()
-            })
+            .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
             .unwrap_or_default();
         inputs.dedup();
         outputs.dedup();
-        let default_input = host
-            .default_input_device()
-            .and_then(|d| d.description().ok().map(|desc| desc.name().to_string()));
-        let default_output = host
-            .default_output_device()
-            .and_then(|d| d.description().ok().map(|desc| desc.name().to_string()));
+        let default_input = host.default_input_device().and_then(|d| device_name(&d));
+        let default_output = host.default_output_device().and_then(|d| device_name(&d));
         let default_sample_rate = host
             .default_input_device()
             .and_then(|d| d.default_input_config().ok())
@@ -105,143 +354,411 @@ impl AudioEngine {
         }
     }
 
-    pub fn level(&self) -> f32 {
-        f32::from_bits(self.level.load(Ordering::Relaxed))
+    pub fn info(&self) -> EngineInfo {
+        self.info.lock().map(|i| i.clone()).unwrap_or_default()
     }
 
-    pub fn stop_input(&self) {
+    pub fn levels(&self) -> Levels {
+        Levels {
+            input: f32::from_bits(self.meter_in.load(Ordering::Relaxed)),
+            output: f32::from_bits(self.meter_out.load(Ordering::Relaxed)),
+        }
+    }
+
+    pub fn set_gains(&self, input_gain: f32, master_gain: f32) {
+        let ig = if input_gain.is_finite() {
+            input_gain.clamp(0.0, 4.0)
+        } else {
+            1.0
+        };
+        let og = if master_gain.is_finite() {
+            master_gain.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        self.gain_in.store(ig.to_bits(), Ordering::Relaxed);
+        self.gain_out.store(og.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn stop_processing(&self) {
         if let Ok(mut guard) = self.stop_tx.lock() {
             if let Some(tx) = guard.take() {
                 let _ = tx.send(());
             }
         }
-        self.level.store(0f32.to_bits(), Ordering::Relaxed);
+        if let Ok(mut guard) = self.join.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
+        if let Ok(mut guard) = self.chain_tx.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.old_rx.lock() {
+            guard.take();
+        }
+        self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
+        self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
+        if let Ok(mut info) = self.info.lock() {
+            info.running = false;
+        }
     }
 
-    /// Abre el dispositivo de entrada (por nombre o el predeterminado) y publica
-    /// el pico de señal en `level()`. Devuelve cuando el stream ya está activo.
-    pub fn start_input(&self, device_name: Option<String>, gain: f32) -> Result<(), String> {
-        self.stop_input();
-        let (stop_tx, stop_rx) = mpsc::channel::<()>();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
-        let level = Arc::clone(&self.level);
-        let gain = gain.clamp(0.0, 4.0);
-        *self
-            .stop_tx
+    fn push_chain_to_engine(&self, built: BuiltChain) {
+        let sr = self
+            .info
             .lock()
-            .map_err(|_| "Estado de audio bloqueado".to_string())? = Some(stop_tx);
+            .ok()
+            .and_then(|i| i.sample_rate)
+            .unwrap_or(48000) as f32;
+        let chain = FxChain::new(built.prepared, sr);
+        let Ok(mut tx_guard) = self.chain_tx.lock() else {
+            return;
+        };
+        let Some(tx) = tx_guard.as_mut() else { return };
+        if let Ok(mut old_rx_guard) = self.old_rx.lock() {
+            if let Some(rx) = old_rx_guard.as_mut() {
+                while rx.pop().is_ok() {}
+            }
+        }
+        if let Err(err) = tx.push(chain) {
+            eprintln!("[audio] no se pudo enviar la cadena de efectos: {err:?}");
+        }
+    }
 
-        thread::Builder::new()
-            .name("mgh-input-meter".into())
-            .spawn(move || {
-                let host = cpal::default_host();
-                let device = match device_name.as_deref() {
-                    Some(name) => host.input_devices().ok().and_then(|mut devices| {
-                        devices.find(|d| {
-                            d.description()
-                                .map(|desc| desc.name() == name)
-                                .unwrap_or(false)
-                        })
-                    }),
-                    None => host.default_input_device(),
-                };
-                let Some(device) = device else {
-                    let _ = ready_tx.send(Err("No se encontró el dispositivo de entrada.".into()));
-                    return;
-                };
-                let supported = match device.default_input_config() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(format!(
-                            "El dispositivo no ofrece una configuración de entrada: {e}"
-                        )));
-                        return;
-                    }
-                };
-                let sample_format = supported.sample_format();
-                let config: cpal::StreamConfig = supported.into();
-                let err_level = Arc::clone(&level);
-                let err_fn = move |err| {
-                    eprintln!("[audio] error en stream de entrada: {err}");
-                    err_level.store(0f32.to_bits(), Ordering::Relaxed);
-                };
-                let stream_result: Result<cpal::Stream, cpal::BuildStreamError> =
-                    match sample_format {
-                        cpal::SampleFormat::F32 => {
-                            let lv = Arc::clone(&level);
-                            device.build_input_stream(
-                                &config,
-                                move |data: &[f32], _| store_peak(&lv, input_peak_f32(data) * gain),
-                                err_fn,
-                                None,
-                            )
-                        }
-                        cpal::SampleFormat::I16 => {
-                            let lv = Arc::clone(&level);
-                            device.build_input_stream(
-                                &config,
-                                move |data: &[i16], _| store_peak(&lv, input_peak_i16(data) * gain),
-                                err_fn,
-                                None,
-                            )
-                        }
-                        cpal::SampleFormat::U16 => {
-                            let lv = Arc::clone(&level);
-                            device.build_input_stream(
-                                &config,
-                                move |data: &[u16], _| store_peak(&lv, input_peak_u16(data) * gain),
-                                err_fn,
-                                None,
-                            )
-                        }
-                        cpal::SampleFormat::I32 => {
-                            let lv = Arc::clone(&level);
-                            device.build_input_stream(
-                                &config,
-                                move |data: &[i32], _| store_peak(&lv, input_peak_i32(data) * gain),
-                                err_fn,
-                                None,
-                            )
-                        }
-                        other => {
-                            let _ = ready_tx
-                                .send(Err(format!("Formato de muestra no soportado: {other:?}")));
-                            return;
-                        }
-                    };
-                let stream = match stream_result {
-                    Ok(s) => s,
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(format!("No se pudo abrir la entrada: {e}")));
-                        return;
-                    }
-                };
-                if let Err(e) = stream.play() {
-                    let _ = ready_tx.send(Err(format!("No se pudo iniciar la entrada: {e}")));
-                    return;
+    pub fn set_fx_chain(&self, specs: &[FxNodeSpec]) -> Result<(), String> {
+        let built = build_chain(specs)?;
+        {
+            let mut store = self
+                .store
+                .lock()
+                .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+            store.specs = built.specs.clone();
+            store.handles = built.handles;
+        }
+        // Reconstruye una cadena nueva con los mismos atómicos para enviarla al motor.
+        let store = self
+            .store
+            .lock()
+            .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+        let prepared: Vec<PreparedNode> = store
+            .specs
+            .iter()
+            .map(|spec| {
+                let kind = EffectKind::parse(&spec.kind).unwrap_or(EffectKind::Gate);
+                let handles = &store.handles[&spec.id];
+                let keys = kind.param_keys();
+                PreparedNode {
+                    kind,
+                    bypass: Arc::clone(&handles.bypass),
+                    params: keys
+                        .iter()
+                        .map(|k| Arc::clone(&handles.params[*k]))
+                        .collect(),
                 }
-                let _ = ready_tx.send(Ok(()));
-                // Mantiene vivo el stream hasta recibir la señal de stop.
+            })
+            .collect();
+        drop(store);
+        self.push_chain_to_engine(BuiltChain {
+            prepared,
+            specs: Vec::new(),
+            handles: HashMap::new(),
+        });
+        Ok(())
+    }
+
+    pub fn set_fx_param(&self, id: &str, key: &str, value: f32) -> Result<(), String> {
+        if !value.is_finite() {
+            return Err("Valor de parámetro inválido".into());
+        }
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+        let Some(handles) = store.handles.get(id) else {
+            return Err("Pedal no encontrado".into());
+        };
+        let Some(param) = handles.params.get(key) else {
+            return Err(format!("Parámetro desconocido: {key}"));
+        };
+        param.store(value.to_bits(), Ordering::Relaxed);
+        if let Some(spec) = store.specs.iter_mut().find(|s| s.id == id) {
+            spec.params.insert(key.to_string(), value);
+        }
+        Ok(())
+    }
+
+    pub fn set_fx_bypass(&self, id: &str, enabled: bool) -> Result<(), String> {
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+        let Some(handles) = store.handles.get(id) else {
+            return Err("Pedal no encontrado".into());
+        };
+        handles.bypass.store(!enabled, Ordering::Relaxed);
+        if let Some(spec) = store.specs.iter_mut().find(|s| s.id == id) {
+            spec.enabled = enabled;
+        }
+        Ok(())
+    }
+
+    pub fn start_processing(
+        &self,
+        input: Option<String>,
+        output: Option<String>,
+        input_gain: Option<f32>,
+        master_gain: Option<f32>,
+    ) -> Result<EngineInfo, String> {
+        self.stop_processing();
+        self.set_gains(input_gain.unwrap_or(1.0), master_gain.unwrap_or(1.0));
+
+        // Prepara la cadena actual con los atómicos ya compartidos.
+        let prepared: Vec<PreparedNode> = {
+            let store = self
+                .store
+                .lock()
+                .map_err(|_| "Estado de efectos bloqueado".to_string())?;
+            store
+                .specs
+                .iter()
+                .filter_map(|spec| {
+                    let kind = EffectKind::parse(&spec.kind)?;
+                    let handles = store.handles.get(&spec.id)?;
+                    let keys = kind.param_keys();
+                    Some(PreparedNode {
+                        kind,
+                        bypass: Arc::clone(&handles.bypass),
+                        params: keys
+                            .iter()
+                            .filter_map(|k| handles.params.get(*k).map(Arc::clone))
+                            .collect(),
+                    })
+                })
+                .collect()
+        };
+
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<EngineInfo, String>>(1);
+        let (chain_tx, chain_rx) = RingBuffer::<FxChain>::new(8);
+        let (old_tx, old_rx) = RingBuffer::<FxChain>::new(8);
+
+        let meter_in = Arc::clone(&self.meter_in);
+        let meter_out = Arc::clone(&self.meter_out);
+        let gain_in = Arc::clone(&self.gain_in);
+        let gain_out = Arc::clone(&self.gain_out);
+
+        // Devolvemos el extremo de control de la cola de cadenas al hilo principal
+        // mediante el canal `ready` extendido: usamos un hilo que primero construye
+        // todo y luego reporta; los extremos tx/old_rx ya quedan accesibles aquí.
+        let mut chain_tx_holder = Some(chain_tx);
+        let mut old_rx_holder = Some(old_rx);
+
+        let handle = thread::Builder::new()
+            .name("mgh-audio-engine".into())
+            .spawn(move || {
+                let result = (|| -> Result<(EngineInfo, cpal::Stream, cpal::Stream), String> {
+                    let host = cpal::default_host();
+                    let in_device = find_device(&host, input.as_deref(), true)
+                        .ok_or_else(|| "No se encontró el dispositivo de entrada.".to_string())?;
+                    let out_device = find_device(&host, output.as_deref(), false)
+                        .ok_or_else(|| "No se encontró el dispositivo de salida.".to_string())?;
+                    let in_name = device_name(&in_device).unwrap_or_else(|| "entrada".into());
+                    let out_name = device_name(&out_device).unwrap_or_else(|| "salida".into());
+
+                    let in_supported = in_device
+                        .default_input_config()
+                        .map_err(|e| format!("Entrada sin configuración disponible: {e}"))?;
+                    let in_format = in_supported.sample_format();
+                    let in_rate = in_supported.sample_rate();
+                    let in_config: StreamConfig = in_supported.config();
+                    let out_supported = choose_output_config(&out_device, in_rate)?;
+                    let out_format = out_supported.sample_format();
+                    let out_config: StreamConfig = out_supported.config();
+
+                    let sr = in_rate as f32;
+                    let initial_chain = FxChain::new(prepared, sr);
+                    let (audio_tx, audio_rx) = RingBuffer::<f32>::new(8192);
+
+                    let input_stream = match in_format {
+                        SampleFormat::F32 => build_input_stream::<f32>(
+                            &in_device,
+                            &in_config,
+                            audio_tx,
+                            Arc::clone(&meter_in),
+                            Arc::clone(&gain_in),
+                        ),
+                        SampleFormat::I16 => build_input_stream::<i16>(
+                            &in_device,
+                            &in_config,
+                            audio_tx,
+                            Arc::clone(&meter_in),
+                            Arc::clone(&gain_in),
+                        ),
+                        SampleFormat::U16 => build_input_stream::<u16>(
+                            &in_device,
+                            &in_config,
+                            audio_tx,
+                            Arc::clone(&meter_in),
+                            Arc::clone(&gain_in),
+                        ),
+                        SampleFormat::I32 => build_input_stream::<i32>(
+                            &in_device,
+                            &in_config,
+                            audio_tx,
+                            Arc::clone(&meter_in),
+                            Arc::clone(&gain_in),
+                        ),
+                        other => {
+                            let _ = audio_tx;
+                            return Err(format!("Formato de entrada no soportado: {other:?}"));
+                        }
+                    }
+                    .map_err(|e| format!("No se pudo abrir la entrada: {e}"))?;
+
+                    let output_stream = match out_format {
+                        SampleFormat::F32 => build_output_stream::<f32>(
+                            &out_device,
+                            &out_config,
+                            audio_rx,
+                            initial_chain,
+                            chain_rx,
+                            old_tx,
+                            Arc::clone(&meter_out),
+                            Arc::clone(&gain_out),
+                        ),
+                        SampleFormat::I16 => build_output_stream::<i16>(
+                            &out_device,
+                            &out_config,
+                            audio_rx,
+                            initial_chain,
+                            chain_rx,
+                            old_tx,
+                            Arc::clone(&meter_out),
+                            Arc::clone(&gain_out),
+                        ),
+                        SampleFormat::U16 => build_output_stream::<u16>(
+                            &out_device,
+                            &out_config,
+                            audio_rx,
+                            initial_chain,
+                            chain_rx,
+                            old_tx,
+                            Arc::clone(&meter_out),
+                            Arc::clone(&gain_out),
+                        ),
+                        SampleFormat::I32 => build_output_stream::<i32>(
+                            &out_device,
+                            &out_config,
+                            audio_rx,
+                            initial_chain,
+                            chain_rx,
+                            old_tx,
+                            Arc::clone(&meter_out),
+                            Arc::clone(&gain_out),
+                        ),
+                        other => return Err(format!("Formato de salida no soportado: {other:?}")),
+                    }
+                    .map_err(|e| format!("No se pudo abrir la salida: {e}"))?;
+
+                    input_stream
+                        .play()
+                        .map_err(|e| format!("No se pudo iniciar la entrada: {e}"))?;
+                    output_stream
+                        .play()
+                        .map_err(|e| format!("No se pudo iniciar la salida: {e}"))?;
+
+                    let info = EngineInfo {
+                        running: true,
+                        input_device: Some(in_name),
+                        output_device: Some(out_name),
+                        sample_rate: Some(in_rate),
+                        input_channels: Some(in_config.channels),
+                        output_channels: Some(out_config.channels),
+                        error: None,
+                    };
+                    Ok((info, input_stream, output_stream))
+                })();
+
+                let (info, _in_stream, _out_stream) = match result {
+                    Ok(v) => {
+                        let _ = ready_tx.send(Ok(v.0.clone()));
+                        v
+                    }
+                    Err(err) => {
+                        let _ = ready_tx.send(Err(err));
+                        return;
+                    }
+                };
+                let _ = info;
                 loop {
-                    match stop_rx.recv_timeout(Duration::from_millis(150)) {
+                    match stop_rx.recv_timeout(Duration::from_millis(120)) {
                         Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
                         Err(RecvTimeoutError::Timeout) => {}
                     }
                 }
-                drop(stream);
-                level.store(0f32.to_bits(), Ordering::Relaxed);
+                drop(_in_stream);
+                drop(_out_stream);
+                meter_in.store(0f32.to_bits(), Ordering::Relaxed);
+                meter_out.store(0f32.to_bits(), Ordering::Relaxed);
             })
             .map_err(|e| format!("No se pudo lanzar el hilo de audio: {e}"))?;
 
-        match ready_rx.recv_timeout(Duration::from_secs(4)) {
-            Ok(result) => result,
-            Err(_) => Err("El dispositivo de entrada no respondió a tiempo.".into()),
+        match ready_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(info)) => {
+                *self
+                    .stop_tx
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = Some(stop_tx);
+                *self
+                    .join
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = Some(handle);
+                *self
+                    .chain_tx
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = chain_tx_holder.take();
+                *self
+                    .old_rx
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = old_rx_holder.take();
+                *self
+                    .info
+                    .lock()
+                    .map_err(|_| "Estado bloqueado".to_string())? = info.clone();
+                Ok(info)
+            }
+            Ok(Err(err)) => {
+                let _ = handle.join();
+                self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
+                self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
+                if let Ok(mut guard) = self.info.lock() {
+                    *guard = EngineInfo {
+                        running: false,
+                        error: Some(err.clone()),
+                        ..EngineInfo::default()
+                    };
+                }
+                Err(err)
+            }
+            Err(_) => {
+                let _ = handle.join();
+                let err = "El motor de audio no respondió a tiempo.".to_string();
+                if let Ok(mut guard) = self.info.lock() {
+                    *guard = EngineInfo {
+                        running: false,
+                        error: Some(err.clone()),
+                        ..EngineInfo::default()
+                    };
+                }
+                Err(err)
+            }
         }
     }
 }
 
 impl Drop for AudioEngine {
     fn drop(&mut self) {
-        self.stop_input();
+        self.stop_processing();
     }
 }

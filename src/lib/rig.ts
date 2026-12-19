@@ -1,0 +1,274 @@
+export type EffectType =
+  | 'gate' | 'comp' | 'drive' | 'distortion' | 'eq' | 'chorus'
+  | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush';
+
+export interface ParamDef {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+  default: number;
+}
+
+export interface EffectDef {
+  name: string;
+  category: string;
+  desc: string;
+  color: string;
+  theme?: 'garaje' | 'chip8' | 'fotocopia';
+  params: ParamDef[];
+}
+
+export interface RigNode {
+  id: string;
+  type: EffectType;
+  enabled: boolean;
+  params: Record<string, number>;
+}
+
+export interface RigPreset {
+  name: string;
+  nodes: { type: EffectType; params?: Record<string, number> }[];
+}
+
+export interface FxNodeSpec {
+  id: string;
+  type: EffectType;
+  enabled: boolean;
+  params: Record<string, number>;
+}
+
+export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
+  gate: {
+    name: 'Noise Gate', category: 'Dinámica', color: '#2f7f6f',
+    desc: 'Corta el ruido y el zumbido cuando no tocas. Un umbral más alto corta antes y de forma más agresiva.',
+    params: [
+      { key: 'threshold', label: 'Umbral', min: -80, max: -20, step: 1, unit: ' dB', default: -55 },
+      { key: 'release', label: 'Release', min: 10, max: 500, step: 5, unit: ' ms', default: 80 },
+    ],
+  },
+  comp: {
+    name: 'Compresor', category: 'Dinámica', color: '#2f7fa6',
+    desc: 'Empareja el volumen de las notas y alarga la sustain sin subir el ruido de fondo.',
+    params: [
+      { key: 'sustain', label: 'Sustain', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 65 },
+      { key: 'attack', label: 'Ataque', min: 1, max: 100, step: 1, unit: ' ms', default: 10 },
+    ],
+  },
+  drive: {
+    name: 'Overdrive', category: 'Ganancia', color: '#c9511f',
+    desc: 'Saturación suave de válvula para riffs y solos. Reacciona al volumen de tu guitarra.',
+    params: [
+      { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 65 },
+    ],
+  },
+  distortion: {
+    name: 'Distortion', category: 'Ganancia', color: '#a8322a',
+    desc: 'Saturación intensa y sostenida para riffs pesados y leads.',
+    params: [
+      { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 60 },
+    ],
+  },
+  eq: {
+    name: 'EQ 3 bandas', category: 'Tono', color: '#6b5b95',
+    desc: 'Ajusta graves, medios y agudos antes o después de los pedales de ganancia.',
+    params: [
+      { key: 'low', label: 'Graves', min: -12, max: 12, step: 0.5, unit: ' dB', default: 0 },
+      { key: 'mid', label: 'Medios', min: -12, max: 12, step: 0.5, unit: ' dB', default: 0 },
+      { key: 'high', label: 'Agudos', min: -12, max: 12, step: 0.5, unit: ' dB', default: 0 },
+    ],
+  },
+  chorus: {
+    name: 'Chorus', category: 'Modulación', color: '#2e8f9e',
+    desc: 'Duplica ligeramente la señal con desafinación y retardo para un sonido amplio y cristalino.',
+    params: [
+      { key: 'rate', label: 'Velocidad', min: 0.1, max: 5, step: 0.1, unit: ' Hz', default: 0.8 },
+      { key: 'depth', label: 'Profundidad', min: 0, max: 100, step: 1, unit: ' %', default: 35 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 30 },
+    ],
+  },
+  delay: {
+    name: 'Delay', category: 'Ambiente', color: '#c98a1f',
+    desc: 'Repite lo que tocas con un tiempo ajustable. Mantenlo discreto para acompañar sin ensuciar.',
+    params: [
+      { key: 'time', label: 'Tiempo', min: 60, max: 900, step: 10, unit: ' ms', default: 320 },
+      { key: 'feedback', label: 'Feedback', min: 0, max: 90, step: 1, unit: ' %', default: 35 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 28 },
+    ],
+  },
+  reverb: {
+    name: 'Reverb', category: 'Ambiente', color: '#3e6f62',
+    desc: 'Coloca tu sonido en un espacio. Auméntalo en pasajes limpios y baladas.',
+    params: [
+      { key: 'size', label: 'Tamaño', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+      { key: 'damping', label: 'Damping', min: 0, max: 100, step: 1, unit: ' %', default: 40 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 22 },
+    ],
+  },
+  amp: {
+    name: 'Amp · Clean', category: 'Amplificador', color: '#b05a1f',
+    desc: 'Amplificador de válvulas simplificado (saturación suave + tono). El modelo NAM completo llegará más adelante.',
+    params: [
+      { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, unit: ' %', default: 30 },
+      { key: 'bass', label: 'Graves', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
+      { key: 'presence', label: 'Presencia', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+    ],
+  },
+  cab: {
+    name: 'Cabinet 4x12', category: 'Gabinete', color: '#5b564d',
+    desc: 'Filtro de gabinete de guitarra (recorte de graves y agudos + resonancia). El IR completo llegará más adelante.',
+    params: [
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 100 },
+      { key: 'resonance', label: 'Resonancia', min: 0, max: 100, step: 1, unit: ' %', default: 40 },
+      { key: 'presence', label: 'Presencia', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+    ],
+  },
+  fuzz: {
+    name: 'Fuzz', category: 'Ganancia', color: '#d9771f', theme: 'garaje',
+    desc: 'Saturación gruesa y rasposa, tipo fuzz de garaje. Ideal para acordes de potencia y riffs sucios.',
+    params: [
+      { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 62 },
+    ],
+  },
+  bitcrush: {
+    name: 'Bitcrusher', category: '8-bit', color: '#2dbf7f', theme: 'chip8',
+    desc: 'Reduce bits y frecuencia de muestreo para un sonido de videojuego retro.',
+    params: [
+      { key: 'bits', label: 'Bits', min: 1, max: 8, step: 1, unit: ' bit', default: 5 },
+      { key: 'rate', label: 'Sample rate', min: 5, max: 100, step: 1, unit: ' %', default: 40 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 75 },
+    ],
+  },
+};
+
+export const EFFECT_TYPES = Object.keys(EFFECT_DEFS) as EffectType[];
+
+export const RIG_PRESETS: RigPreset[] = [
+  {
+    name: 'Clean',
+    nodes: [
+      { type: 'gate' }, { type: 'comp', params: { sustain: 30, level: 60, attack: 20 } },
+      { type: 'amp', params: { drive: 18, bass: 50, presence: 60 } }, { type: 'cab' },
+      { type: 'chorus', params: { rate: 0.6, depth: 25, mix: 22 } }, { type: 'reverb', params: { size: 60, damping: 45, mix: 20 } },
+    ],
+  },
+  {
+    name: 'Crunch (Mi rig)',
+    nodes: [{ type: 'gate' }, { type: 'comp' }, { type: 'drive' }, { type: 'amp' }, { type: 'cab' }, { type: 'delay' }, { type: 'reverb' }],
+  },
+  {
+    name: 'Lead',
+    nodes: [
+      { type: 'gate' }, { type: 'comp' },
+      { type: 'drive', params: { gain: 75, tone: 52, level: 68 } },
+      { type: 'eq', params: { mid: 2.5, high: 1.5 } },
+      { type: 'delay', params: { time: 420, feedback: 45, mix: 30 } },
+      { type: 'reverb', params: { size: 70, mix: 26 } },
+    ],
+  },
+  {
+    name: 'Ambient',
+    nodes: [
+      { type: 'comp' },
+      { type: 'chorus', params: { rate: 0.4, depth: 45, mix: 35 } },
+      { type: 'delay', params: { time: 520, feedback: 55, mix: 38 } },
+      { type: 'reverb', params: { size: 85, damping: 30, mix: 45 } },
+    ],
+  },
+  {
+    name: 'Riff Crudo',
+    nodes: [
+      { type: 'gate' }, { type: 'fuzz', params: { gain: 72, tone: 48, level: 62 } },
+      { type: 'drive', params: { gain: 38, tone: 55, level: 60 } },
+      { type: 'amp', params: { drive: 42, bass: 48, presence: 58 } }, { type: 'cab' },
+      { type: 'reverb', params: { size: 50, damping: 45, mix: 18 } },
+    ],
+  },
+  {
+    name: 'Arcade 8-bit',
+    nodes: [
+      { type: 'bitcrush', params: { bits: 5, rate: 40, mix: 75 } },
+      { type: 'comp', params: { sustain: 40, level: 62, attack: 8 } },
+      { type: 'drive', params: { gain: 48, tone: 60, level: 62 } },
+      { type: 'delay', params: { time: 260, feedback: 40, mix: 30 } },
+      { type: 'reverb', params: { size: 45, damping: 50, mix: 18 } },
+    ],
+  },
+  {
+    name: 'Crudo B/N',
+    nodes: [
+      { type: 'gate' }, { type: 'comp', params: { sustain: 40, level: 65, attack: 8 } },
+      { type: 'amp', params: { drive: 38, bass: 55, presence: 60 } }, { type: 'cab' },
+      { type: 'reverb', params: { size: 42, damping: 55, mix: 14 } },
+    ],
+  },
+];
+
+let idCounter = 0;
+export function newNodeId(): string {
+  idCounter += 1;
+  return `fx-${Date.now().toString(36)}-${idCounter}`;
+}
+
+export function defaultParams(type: EffectType): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const p of EFFECT_DEFS[type].params) out[p.key] = p.default;
+  return out;
+}
+
+export function makeNode(type: EffectType, overrides?: Record<string, number>): RigNode {
+  return { id: newNodeId(), type, enabled: true, params: { ...defaultParams(type), ...(overrides ?? {}) } };
+}
+
+export function nodesFromPreset(name: string): RigNode[] {
+  const preset = RIG_PRESETS.find((p) => p.name === name) ?? RIG_PRESETS[1];
+  return preset.nodes.map((n) => makeNode(n.type, n.params));
+}
+
+export function toFxSpecs(nodes: RigNode[]): FxNodeSpec[] {
+  return nodes.map((n) => ({ id: n.id, type: n.type, enabled: n.enabled, params: n.params }));
+}
+
+const STORAGE_KEY = 'mgh.rig.v1';
+
+export interface StoredRig {
+  presetName: string;
+  nodes: RigNode[];
+}
+
+export function loadStoredRig(): StoredRig {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StoredRig;
+      if (parsed && Array.isArray(parsed.nodes) && parsed.nodes.every((n) => n && typeof n.id === 'string' && n.type in EFFECT_DEFS && n.params)) {
+        return { presetName: parsed.presetName || 'Personalizado', nodes: parsed.nodes };
+      }
+    }
+  } catch {
+    /* almacenamiento no disponible o corrupto */
+  }
+  return { presetName: 'Crunch (Mi rig)', nodes: nodesFromPreset('Crunch (Mi rig)') };
+}
+
+export function storeRig(rig: StoredRig): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rig));
+  } catch {
+    /* noop */
+  }
+}
+
+export function formatParam(value: number, def: ParamDef): string {
+  const rounded = Math.round(value * 100) / 100;
+  return `${rounded}${def.unit}`;
+}
