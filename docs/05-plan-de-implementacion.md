@@ -37,12 +37,13 @@ Cada spike es un experimento acotado con criterio de éxito medible y se documen
 
 ### Alcance
 
-1. **Shell y navegación:** Tauri + React + design tokens; barra lateral; vistas Buscar, Biblioteca, Práctica, Guitarra (pH: solo dispositivo/entrada/monitor) y Ajustes; onboarding.
+1. **Shell y navegación:** Tauri + React + design tokens; navbar superior sin sidebar (máximo ancho para la tab); vistas Buscar, Biblioteca, Práctica, Guitarra (MVP: solo dispositivo/entrada/monitor + modal de pedalboard rápido) y Ajustes; onboarding.
 2. **Biblioteca local:** importar `.gp3–.gp8`, `.gpx`, `.musicxml/.mxl`, `.capx`, `.alphatex`; extraer pistas y metadatos; SQLite + FTS5; borrar con confirmación.
 3. **Búsqueda:** proveedor local + catálogo Songsterr (`/api/search` con `User-Agent` identificable y filtros de instrumento/dificultad); resultados con enlace a Songsterr; importación desde la UI.
 4. **Práctica (tab):** render alphaTab; selector de pista (guitarra/bajo/batería); cursor sincronizado con el transporte nativo; play/pausa/stop/seek; bucle de sección; velocidad 0.5×–1.0×; metrónomo y count-in; fuente **Tab (MIDI)** con mute/solo por pista.
 5. **Audio y stems:** adjuntar audio (MP3/FLAC/WAV/OGG/M4A); separación con `htdemucs_6s` (worker sidecar) con progreso y cancelación; mezclador de stems (M/S/volumen por stem); modos "Canción completa", "Sin guitarra", "Solo guitarra"; caché por hash; exportar backing WAV.
 6. **Guitarra en vivo:** selección de dispositivo de entrada/salida, canal, buffer y sample rate; medidor de entrada; monitoreo con ganancia; compensación de latencia; latencia visible; estado conectado/desconectado.
+   - **Pedalboard rápido (modal desde Práctica):** cambiar preset/tema, activar/desactivar pedales y ajustar parámetros del pedal seleccionado sin salir de la práctica; estado compartido con la página `Guitarra`; botón «Abrir pedalboard completo». En el prototipo ya está diseñado; en el MVP puede incluir un subconjunto (preset + parámetros) y completarse en la Fase 2.
 7. **Empaquetado:** builds para Linux (`.deb`/AppImage), macOS (`.dmg` sin firmar en alpha), Windows (instalador NSIS sin firmar en alpha); updater configurado (firma propia).
 
 ### Fuera de Fase 1
@@ -70,7 +71,7 @@ Pedalboard completo (Fase 2), NAM/IR, presets, afinador, bucles A–B, estadíst
 - **Presets:** fábrica (Clean, Crunch, Lead, Ambient), guardar/renombrar/duplicar, asignación a canciones, persistencia JSON.
 - **Afinador:** detección de tono (YIN/autocorrelación) en el motor, nota + cents, visible en Guitarra (y opcionalmente en Práctica).
 - **Integración con Práctica:** selector rápido de preset, medición de latencia total, aviso de CPU alta.
-- **Temas de pedales v1:** sistema declarativo `theme.json` + tokens CSS + arte SVG + presets con tema; 2 temas pulidos sobre DSP real (**Grunge 91** con efecto Fuzz y preset Garaje 91; **8-bit** con Bitcrusher y preset Arcade 8-bit); validación (`themegen validate`) y Theme Lab; reordenar con arrastre desde agarradera + flechas. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
+- **Temas de pedales v1:** sistema declarativo `theme.json` + tokens CSS + arte SVG + presets con tema; 2 temas pulidos sobre DSP real (**Garaje 91** con efecto Fuzz y preset Riff Crudo; **Chip 8** con Bitcrusher y preset Arcade 8-bit); validación (`themegen validate`) y Theme Lab; reordenar con arrastre desde agarradera + flechas; modal de pedalboard rápido completo. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 
 **Aceptación:** cadena de 7 efectos a 48 kHz/128 con CPU estable (< 25 % de un núcleo en un equipo de referencia), cambios de parámetros sin clics ni cortes, reordenar efectos en caliente sin glitches, presets persisten entre sesiones, accesible por teclado.
 

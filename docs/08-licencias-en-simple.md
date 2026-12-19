@@ -65,12 +65,14 @@ Un modelo de IA son dos cosas: el **código** que lo ejecuta y los **pesos** (el
 - **Songsterr**: no es una licencia de código, son sus **términos de servicio**. Permiten buscar y enlazar a su web; no permiten scrapear sus tabs ni automatizar funciones de pago. Por eso la app solo usa su API pública de búsqueda y abre la ficha en el navegador.
 - **Presets propios y temas visuales**: son tuyos; puedes licenciarlos como quieras (por ejemplo CC BY 4.0 o la misma licencia del proyecto). Los temas «inspirados» en bandas deben evitar logos, arte de álbumes y nombres registrados; la paleta y la época no son propiedad de nadie.
 
-## 4. Recomendación concreta para tu caso
+## 4. Decisión y recomendación para tu caso
 
-1. **Licencia del proyecto:** `GPL-3.0-or-later`. Es coherente con un proyecto abierto y gratuito, te deja usar ASIO sin costo y encaja con alphaTab (MPL-2.0). Se puede cambiar a MIT/Apache más adelante si algún día quieres cerrar el código y estás dispuesto a renunciar a ASIO o pagar su licencia.
+**Decidido: `GPL-3.0-or-later`.** El texto completo está en [`LICENSE`](../LICENSE) en la raíz del repositorio. Es coherente con un proyecto abierto y gratuito, te deja usar ASIO sin costo y encaja con alphaTab (MPL-2.0). Se puede cambiar a MIT/Apache más adelante si algún día quieres cerrar el código y estás dispuesto a renunciar a ASIO o pagar su licencia.
+
+Resto de recomendaciones:
 2. **Modelos:** no incluirlos en el repo ni en el instalador. En la app: descarga bajo demanda con la licencia visible (como ya está diseñado). En tu uso personal en Linux con la Scarlett, `htdemucs_6s` es el predeterminado práctico; prueba también Mel-RoFormer Guitar si quieres solo quitar la guitarra más rápido.
 3. **Contenido:** biblioteca local + importación; catálogo Songsterr solo como búsqueda y enlace. Nada de tabs ni audios de ejemplo con derechos en el repo (los actuales son ficticios y generados).
-4. **Temas y prototipo:** propios; añade un `LICENSE` al repo cuando decidas. Los nombres de temas se revisan antes de una release pública (por ejemplo, «Bleach» es un nombre de trabajo).
+4. **Temas y prototipo:** propios. Los nombres visibles son inventados (Garaje 91, Chip 8, Fotocopia) y no usan marcas de bandas ni álbumes; los ids internos (`grunge`, `bit8`, `bleach`) no se muestran. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 5. **Si algún día quieres vender la app:** necesitarás (a) revisar la licencia del código (GPL no te impide vender, pero obliga a entregar el código), (b) licencia comercial de ASIO o solo WASAPI, (c) modelos de separación con licencia comercial o acuerdos con sus autores, y (d) contenido licenciado o solo importado por el usuario. La arquitectura de proveedores ya deja todo eso como piezas intercambiables.
 
 ## 5. Preguntas frecuentes

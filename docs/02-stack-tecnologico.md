@@ -110,10 +110,10 @@ my-guitar-home/
 
 | Opción | Consecuencia |
 | --- | --- |
-| **GPL-3.0-or-later** (recomendada) | Permite usar ASIO legalmente vía su licencia GPLv3, encaja con alphaTab MPL-2.0 y con el espíritu del proyecto. Cualquier distribución derivada debe seguir siendo GPLv3. No impide uso personal, ni cobrar por copias/soporte, ni publicar el código |
+| **GPL-3.0-or-later** (**decidida**, ver `LICENSE`) | Permite usar ASIO legalmente vía su licencia GPLv3, encaja con alphaTab MPL-2.0 y con el espíritu del proyecto. Cualquier distribución derivada debe seguir siendo GPLv3. No impide uso personal, ni cobrar por copias/soporte, ni publicar el código |
 | **MIT / Apache-2.0** | Más permisiva, pero ASIO requeriría una licencia propietaria de Steinberg o quedarse solo con WASAPI; alphaTab sigue siendo MPL-2.0 (compatible) |
 
-> Explicación sin jerga y preguntas frecuentes: [`08-licencias-en-simple.md`](08-licencias-en-simple.md). Decisión final pendiente de confirmación del autor; se recomienda GPLv3 antes del primer release público. (No es asesoría legal.)
+> Explicación sin jerga y preguntas frecuentes: [`08-licencias-en-simple.md`](08-licencias-en-simple.md). El proyecto se distribuye bajo GPL-3.0-or-later (texto en [`LICENSE`](../LICENSE)). (No es asesoría legal.)
 
 ## 7. Dependencias que se validan en la Fase 0 (spikes)
 

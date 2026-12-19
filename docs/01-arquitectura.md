@@ -354,9 +354,11 @@ Stems sin guitarra (o MIDI) ─────────────────�
 | D-05 | Modelos de separación descargados bajo demanda con licencia visible | Aceptada |
 | D-06 | Catálogo Songsterr solo para búsqueda y enlace; práctica con tab importada/local | Aceptada |
 | D-07 | Efectos propios en Rust (`dsp`); NAM + IR para amp/cab; plugins de terceros en Fase 4 | Aceptada |
-| D-08 | Licencia del proyecto y política ASIO | **Recomendada GPL-3.0-or-later**; decisión final pendiente (ver `08-licencias-en-simple.md`) |
+| D-08 | Licencia del proyecto y política ASIO | **Aceptada: GPL-3.0-or-later** (`LICENSE`); habilita ASIO vía GPLv3 (ver `08-licencias-en-simple.md`) |
 | D-09 | Temas de pedales declarativos (piel visual + efectos firma + presets), sin código ejecutable | Aceptada (ver `07-temas-de-pedales.md`) |
 | D-10 | Entorno principal de pruebas: Linux + PipeWire/ALSA + Focusrite Scarlett 2i2; CI multiplataforma | Aceptada |
+| D-11 | Edición rápida del rig actual en un **modal** desde Práctica; añadir/quitar/arrastrar y el inspector completo viven en la página `Guitarra`; estado compartido | Aceptada |
+| D-12 | Interfaz con navbar superior (sin sidebar) y máximo ancho para la tab; estética grunge cruda | Aceptada |
 
 ### Entorno objetivo de desarrollo
 
