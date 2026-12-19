@@ -2,8 +2,8 @@ use mgh_audio::{
     AudioEngine, EngineInfo, FxNodeSpec, Levels, LoadedExtra, PlayerInfo, TunerStatus,
 };
 use mgh_core::{
-    AudioInfo, CatalogSong, ImportTabInput, Library, Song, StemConfig, StemJobStatus, StemManager,
-    TabData,
+    AudioInfo, CatalogSong, ImportTabInput, Library, PracticeStats, Song, StemConfig,
+    StemJobStatus, StemManager, TabData,
 };
 use std::path::PathBuf;
 use tauri::ipc::{InvokeBody, Request};
@@ -518,6 +518,29 @@ fn remove_fx_model(state: State<AppState>, node_id: String) -> Result<(), String
 }
 
 #[tauri::command]
+fn record_practice(
+    state: State<AppState>,
+    song_id: String,
+    delta_ms: i64,
+    max_speed: f64,
+    new_session: bool,
+) -> Result<PracticeStats, String> {
+    state
+        .library
+        .record_practice(&song_id, delta_ms, max_speed, new_session)
+}
+
+#[tauri::command]
+fn practice_stats(state: State<AppState>, song_id: String) -> Result<PracticeStats, String> {
+    state.library.practice_stats(&song_id)
+}
+
+#[tauri::command]
+fn list_practice_stats(state: State<AppState>) -> Result<Vec<PracticeStats>, String> {
+    state.library.list_practice_stats()
+}
+
+#[tauri::command]
 fn app_info() -> serde_json::Value {
     serde_json::json!({
         "name": "My Guitar Home",
@@ -596,6 +619,9 @@ pub fn run() {
             load_fx_ir,
             list_fx_models,
             remove_fx_model,
+            record_practice,
+            practice_stats,
+            list_practice_stats,
             app_info
         ])
         .run(tauri::generate_context!())

@@ -463,3 +463,21 @@ h1{font-family:var(--font-display);font-weight:400;font-size:clamp(2rem,3.4vw,3r
 .preset-info small{font-family:var(--font-mono);font-size:.6rem;color:var(--text-3)}
 .preset-actions{display:flex;flex-wrap:wrap;gap:4px}
 .preset-actions .btn-secondary[aria-pressed="true"]{border-color:var(--teal);background:var(--teal-soft);color:var(--teal)}
+
+/* ============================ Herramientas de práctica ============================ */
+.practice-stats-line{font-family:var(--font-mono);font-size:.68rem;margin-top:4px}
+.song-stats{font-family:var(--font-mono);font-size:.64rem;color:var(--teal);margin:4px 0 6px}
+.practice-tools{display:flex;flex-wrap:wrap;gap:8px 14px;padding-top:9px;border-top:1.5px dashed var(--border);align-items:center}
+.tool-group{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.mini-tool{min-height:28px;padding:0 8px;border:1.5px solid var(--border-strong);border-radius:6px;background:var(--surface);font-family:var(--font-mono);font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-2);white-space:nowrap}
+.mini-tool:hover:not(:disabled){background:var(--surface-2);color:var(--text)}
+.mini-tool[aria-pressed="true"]{background:var(--ink);color:#f7f1e3}
+.mini-tool:disabled{opacity:.45;cursor:not-allowed}
+.mini-select{display:inline-flex;align-items:center;gap:3px;font-family:var(--font-mono);font-size:.6rem;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em}
+.mini-select select{min-height:26px;padding:1px 4px;border:1.5px solid var(--border-strong);border-radius:5px;background:var(--surface);color:var(--text);font-family:var(--font-mono);font-size:.62rem}
+.ab-readout,.trainer-readout{font-family:var(--font-mono);font-size:.62rem}
+.seek-line{position:relative}
+.loop-marker{position:absolute;top:-2px;bottom:-2px;width:3px;border-radius:2px;transform:translateX(-1.5px);pointer-events:none;z-index:2}
+.loop-marker.marker-a{background:var(--teal);box-shadow:0 0 0 1px var(--surface)}
+.loop-marker.marker-b{background:var(--slider-fill);box-shadow:0 0 0 1px var(--surface)}
+.countin-tag{background:var(--accent-soft);color:var(--accent-text)}

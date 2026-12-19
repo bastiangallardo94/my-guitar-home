@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as alphaTab from '@coderline/alphatab';
 import { api } from '../api';
 import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
@@ -27,7 +27,14 @@ import {
   type StemMix,
   type StemMixState,
 } from '../lib/stems';
-import type { AudioInfo, PlayerInfo, Song, StemJobStatus } from '../types';
+import {
+  ClickEngine,
+  loadPracticeTools,
+  statsSummary,
+  storePracticeTools,
+  type PracticeToolsSettings,
+} from '../lib/practiceTools';
+import type { AudioInfo, PlayerInfo, PracticeStats, Song, StemJobStatus } from '../types';
 
 interface Props {
   song: Song;
@@ -39,6 +46,11 @@ interface Props {
 interface ViewTrack {
   name: string;
   instrument: string;
+}
+
+interface LoopPoint {
+  tick: number;
+  ms: number;
 }
 
 const EMPTY_STEMS: StemJobStatus = {
@@ -97,6 +109,17 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const lastPlayerPlayingRef = useRef<boolean | null>(null);
   const finishedPollsRef = useRef(0);
   const speedRef = useRef(1);
+  const clickEngine = useMemo(() => new ClickEngine(), []);
+  const nextBeatRef = useRef(-1);
+  const beatsPerBarRef = useRef(4);
+  const transportRef = useRef({ tick: 0, bpm: 120, wallMs: 0 });
+  const countInTimerRef = useRef<number | null>(null);
+  const countingInRef = useRef(false);
+  const trainerElapsedRef = useRef(0);
+  const pendingPracticeMsRef = useRef(0);
+  const practiceLastWallRef = useRef<number | null>(null);
+  const practiceSessionOpenRef = useRef(false);
+  const maxSpeedRef = useRef(0);
   const settingsRef = useRef<alphaTab.Settings | null>(null);
   const attachHandlerRef = useRef<((durationMs: number) => void) | null>(null);
   const trackIndexRef = useRef(0);
@@ -111,6 +134,13 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [duration, setDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [looping, setLooping] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [loopA, setLoopA] = useState<LoopPoint | null>(null);
+  const [loopB, setLoopB] = useState<LoopPoint | null>(null);
+  const [tools, setTools] = useState<PracticeToolsSettings>(() => loadPracticeTools());
+  const [countingIn, setCountingIn] = useState(false);
+  const [stats, setStats] = useState<PracticeStats | null>(null);
+  const toolsRef = useRef(tools);
   const [quickOpen, setQuickOpen] = useState(false);
   const [nativeFallback, setNativeFallback] = useState(false);
   const [synthBusy, setSynthBusy] = useState(false);
@@ -120,6 +150,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   useEffect(() => {
     speedRef.current = speed;
   }, [speed]);
+
+  useEffect(() => {
+    toolsRef.current = tools;
+  }, [tools]);
 
   /* Audio y separación de stems */
   const [audio, setAudio] = useState<AudioInfo | null>(null);
@@ -194,6 +228,139 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       cancelled = true;
     };
   }, [song.id, refreshStemStatus]);
+
+  /* Estadísticas de práctica: carga al abrir la canción y guarda tiempo activo */
+  useEffect(() => {
+    let cancelled = false;
+    pendingPracticeMsRef.current = 0;
+    practiceLastWallRef.current = null;
+    practiceSessionOpenRef.current = false;
+    maxSpeedRef.current = 0;
+    api
+      .practiceStats(song.id)
+      .then((s) => {
+        if (!cancelled) setStats(s);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [song.id]);
+
+  async function flushPractice(newSession?: boolean) {
+    const delta = Math.round(pendingPracticeMsRef.current);
+    if (delta < 500) return;
+    pendingPracticeMsRef.current = 0;
+    const session = newSession ?? !practiceSessionOpenRef.current;
+    practiceSessionOpenRef.current = true;
+    try {
+      const updated = await api.recordPractice(song.id, delta, maxSpeedRef.current, session);
+      setStats(updated);
+    } catch {
+      /* las estadísticas no deben interrumpir la práctica */
+    }
+  }
+
+  useEffect(() => {
+    if (!playing) return;
+    practiceLastWallRef.current = Date.now();
+    maxSpeedRef.current = Math.max(maxSpeedRef.current, speedRef.current);
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      const last = practiceLastWallRef.current ?? now;
+      const delta = Math.max(0, Math.min(3000, now - last));
+      practiceLastWallRef.current = now;
+      pendingPracticeMsRef.current += delta;
+      maxSpeedRef.current = Math.max(maxSpeedRef.current, speedRef.current);
+      if (pendingPracticeMsRef.current >= 15000) void flushPractice(false);
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+      const now = Date.now();
+      const last = practiceLastWallRef.current ?? now;
+      const delta = Math.max(0, Math.min(3000, now - last));
+      practiceLastWallRef.current = null;
+      pendingPracticeMsRef.current += delta;
+      if (pendingPracticeMsRef.current >= 500) void flushPractice();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, song.id]);
+
+  /* Metrónomo: programa clics con antelación sobre el reloj del transporte */
+  useEffect(() => {
+    if (!playing || !tools.metronome) {
+      clickEngine.stopAll();
+      nextBeatRef.current = -1;
+      return;
+    }
+    const id = window.setInterval(() => {
+      const ctx = clickEngine.ensure();
+      if (!ctx) return;
+      const info = transportRef.current;
+      const bpm = info.bpm > 0 ? info.bpm : 120;
+      const sp = speedRef.current;
+      const ticksPerSec = (bpm / 60) * 960 * sp;
+      if (!(ticksPerSec > 0)) return;
+      const nowWall = performance.now();
+      const nowCtx = ctx.currentTime;
+      const elapsed = Math.max(0, (nowWall - info.wallMs) / 1000);
+      const curTick = info.tick + elapsed * ticksPerSec;
+      const currentBeat = Math.floor(curTick / 960) + 1;
+      if (nextBeatRef.current < currentBeat || nextBeatRef.current > currentBeat + 8) {
+        nextBeatRef.current = currentBeat;
+      }
+      const horizon = nowCtx + 0.12;
+      let guard = 0;
+      while (guard < 16) {
+        guard += 1;
+        const beat = nextBeatRef.current;
+        const target = nowCtx + (beat * 960 - curTick) / ticksPerSec;
+        if (target > horizon) break;
+        if (target >= nowCtx - 0.02) {
+          const accent = beat % Math.max(1, beatsPerBarRef.current) === 0;
+          clickEngine.schedule(target, accent);
+        }
+        nextBeatRef.current = beat + 1;
+      }
+    }, 25);
+    return () => {
+      window.clearInterval(id);
+      clickEngine.stopAll();
+      nextBeatRef.current = -1;
+    };
+  }, [playing, tools.metronome, clickEngine]);
+
+  /* Speed trainer: sube la velocidad cada N segundos mientras suena */
+  useEffect(() => {
+    trainerElapsedRef.current = 0;
+    if (!playing || !tools.trainer.enabled) return;
+    const id = window.setInterval(() => {
+      const t = toolsRef.current.trainer;
+      if (!t.enabled) return;
+      trainerElapsedRef.current += 1;
+      if (trainerElapsedRef.current >= t.intervalSec) {
+        trainerElapsedRef.current = 0;
+        const cur = speedRef.current;
+        if (cur < t.target - 0.001) {
+          const next = Math.min(t.target, Math.round((cur + t.step) * 100) / 100);
+          handleSpeed(next);
+          onNotify(`Speed trainer: velocidad ${next.toFixed(2)}×`);
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, tools.trainer.enabled, nativeSpeedActive]);
+
+  /* Al salir: guarda la práctica pendiente y detiene clics */
+  useEffect(() => {
+    return () => {
+      if (countInTimerRef.current) window.clearTimeout(countInTimerRef.current);
+      clickEngine.stopAll();
+      if (pendingPracticeMsRef.current >= 500) void flushPractice();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song.id]);
 
   /* Polling del progreso de separación */
   useEffect(() => {
@@ -283,8 +450,20 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     atPlayingRef.current = false;
     setTime(0);
     setDuration(0);
+    setTick(0);
+    setLoopA(null);
+    setLoopB(null);
     setTrackIndex(0);
     trackIndexRef.current = 0;
+    setCountingIn(false);
+    countingInRef.current = false;
+    if (countInTimerRef.current) {
+      window.clearTimeout(countInTimerRef.current);
+      countInTimerRef.current = null;
+    }
+    clickEngine.stopAll();
+    nextBeatRef.current = -1;
+    transportRef.current = { tick: 0, bpm: 120, wallMs: performance.now() };
     setSynthReady(false);
     setSynthDurationMs(0);
     setSynthBusy(false);
@@ -382,6 +561,12 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           }));
           setTracks(viewTracks);
           setDuration(Number(at.endTime) || 0);
+          const bar0 = score?.masterBars?.[0];
+          const numerator = Number(bar0?.timeSignatureNumerator);
+          beatsPerBarRef.current = Number.isFinite(numerator) && numerator >= 1 && numerator <= 12 ? numerator : 4;
+          const tempo = Number(bar0?.tempoAutomations?.[0]?.value);
+          const bpm = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
+          transportRef.current = { tick: 0, bpm, wallMs: performance.now() };
           if (list.length > 0) applySelectedTrack(at, score, 0);
           if (effectiveSource === 'stems') {
             if (stemsInfo) attachExternalHandler(stemsInfo.durationMs);
@@ -403,12 +588,29 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           const playingState = (alphaTab as any).synth?.PlayerState?.Playing ?? 1;
           const isPlaying = e.state === playingState;
           atPlayingRef.current = isPlaying;
+          if (!isPlaying) {
+            clickEngine.stopAll();
+            nextBeatRef.current = -1;
+          }
           if (!cancelled) setPlaying(isPlaying);
         });
         at.playerPositionChanged.on((e: any) => {
           if (cancelled) return;
-          setTime(Number(e.currentTime) || 0);
+          const t = Number(e.currentTime) || 0;
+          const cTick = Number(e.currentTick) || 0;
+          setTime(t);
+          setTick(cTick);
           if (Number(e.endTime) > 0) setDuration(Number(e.endTime));
+          const tempo = Number(e.originalTempo);
+          transportRef.current = {
+            tick: cTick,
+            bpm: Number.isFinite(tempo) && tempo > 0 ? tempo : transportRef.current.bpm,
+            wallMs: performance.now(),
+          };
+          if (e.isSeek) {
+            clickEngine.stopAll();
+            nextBeatRef.current = -1;
+          }
         });
         at.error.on((err: any) => {
           if (cancelled) return;
@@ -539,7 +741,159 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     })();
   }
 
+  function updateTools(next: PracticeToolsSettings) {
+    toolsRef.current = next;
+    setTools(next);
+    storePracticeTools(next);
+  }
+
+  function applyLoopRange(a: LoopPoint | null, b: LoopPoint | null) {
+    const at = apiRef.current;
+    if (!at) return;
+    if (a && b && b.tick > a.tick) {
+      try {
+        at.playbackRange = { startTick: a.tick, endTick: b.tick };
+      } catch {
+        /* el reproductor aún no está listo */
+      }
+      if (!loopingRef.current) {
+        loopingRef.current = true;
+        setLooping(true);
+        try {
+          at.isLooping = true;
+        } catch {
+          /* noop */
+        }
+      }
+    } else {
+      try {
+        at.playbackRange = null;
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
+  function markA() {
+    if (loading || synthBusy) return;
+    const point = { tick, ms: time };
+    setLoopA(point);
+    if (loopB && loopB.tick <= point.tick + 20) {
+      setLoopB(null);
+      applyLoopRange(point, null);
+      onNotify(`Punto A marcado en ${formatMs(time)} (se limpió B)`);
+      return;
+    }
+    if (loopB) applyLoopRange(point, loopB);
+    onNotify(`Punto A marcado en ${formatMs(time)}`);
+  }
+
+  function markB() {
+    if (!loopA || loading || synthBusy) return;
+    if (tick <= loopA.tick + 20) {
+      onNotify('El punto B debe estar después del punto A.');
+      return;
+    }
+    const point = { tick, ms: time };
+    setLoopB(point);
+    applyLoopRange(loopA, point);
+    onNotify(`Bucle A–B activo: ${formatMs(loopA.ms)} → ${formatMs(time)}`);
+  }
+
+  function clearLoopRange() {
+    setLoopA(null);
+    setLoopB(null);
+    applyLoopRange(null, null);
+  }
+
+  function toggleMetronome() {
+    clickEngine.ensure();
+    const next = { ...toolsRef.current, metronome: !toolsRef.current.metronome };
+    updateTools(next);
+    if (!next.metronome) clickEngine.stopAll();
+  }
+
+  function toggleCountIn() {
+    updateTools({ ...toolsRef.current, countIn: !toolsRef.current.countIn });
+  }
+
+  function toggleTrainer() {
+    const enabled = !toolsRef.current.trainer.enabled;
+    trainerElapsedRef.current = 0;
+    updateTools({
+      ...toolsRef.current,
+      trainer: { ...toolsRef.current.trainer, enabled },
+    });
+    if (enabled) {
+      onNotify(`Speed trainer activo: ${speedRef.current.toFixed(2)}× → ${toolsRef.current.trainer.target.toFixed(2)}×`);
+    }
+  }
+
+  function changeTrainer(patch: Partial<PracticeToolsSettings['trainer']>) {
+    updateTools({
+      ...toolsRef.current,
+      trainer: { ...toolsRef.current.trainer, ...patch },
+    });
+  }
+
+  function cancelCountIn() {
+    if (countInTimerRef.current) {
+      window.clearTimeout(countInTimerRef.current);
+      countInTimerRef.current = null;
+    }
+    countingInRef.current = false;
+    setCountingIn(false);
+    clickEngine.stopAll();
+  }
+
+  function startCountInThenPlay() {
+    const ctx = clickEngine.ensure();
+    const beats = Math.max(2, Math.min(8, beatsPerBarRef.current || 4));
+    const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
+    const wallPerBeat = 60 / (bpm * Math.max(0.25, speedRef.current));
+    const delay = 0.08;
+    if (ctx) {
+      const startAt = ctx.currentTime + delay;
+      for (let i = 0; i < beats; i += 1) {
+        clickEngine.schedule(startAt + i * wallPerBeat, i === 0);
+      }
+    }
+    countingInRef.current = true;
+    setCountingIn(true);
+    const totalMs = Math.max(200, (delay + beats * wallPerBeat) * 1000);
+    countInTimerRef.current = window.setTimeout(() => {
+      countInTimerRef.current = null;
+      countingInRef.current = false;
+      setCountingIn(false);
+      try {
+        apiRef.current?.playPause();
+      } catch (err) {
+        onNotify(`No se pudo reproducir: ${String(err)}`);
+      }
+    }, totalMs);
+  }
+
   function togglePlay() {
+    if (countingInRef.current) {
+      cancelCountIn();
+      return;
+    }
+    if (playing) {
+      try {
+        apiRef.current?.playPause();
+      } catch (err) {
+        onNotify(`No se pudo pausar: ${String(err)}`);
+      }
+      return;
+    }
+    if (loopA && loopB && (time < loopA.ms - 50 || time > loopB.ms + 50)) {
+      applyLoopRange(loopA, loopB);
+    }
+    if (toolsRef.current.metronome || toolsRef.current.countIn) clickEngine.ensure();
+    if (toolsRef.current.countIn) {
+      startCountInThenPlay();
+      return;
+    }
     try {
       apiRef.current?.playPause();
     } catch (err) {
@@ -548,20 +902,33 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   }
 
   function handleStop() {
+    if (countingInRef.current) cancelCountIn();
     try {
       apiRef.current?.stop();
     } catch {
       /* noop */
     }
-    setTime(0);
+    if (loopA && loopB) {
+      applyLoopRange(loopA, loopB);
+      setTime(loopA.ms);
+      setTick(loopA.tick);
+    } else {
+      setTime(0);
+      setTick(0);
+    }
     setPlaying(false);
     atPlayingRef.current = false;
+    clickEngine.stopAll();
+    nextBeatRef.current = -1;
     if (externalActive) void api.stopStems().catch(() => undefined);
   }
 
   function handleSpeed(value: number) {
     speedRef.current = value;
     setSpeed(value);
+    if (atPlayingRef.current) {
+      maxSpeedRef.current = Math.max(maxSpeedRef.current, value);
+    }
     if (nativeSpeedActive) {
       void api.setStemSpeed(value).catch((err) => onNotify(`No se pudo cambiar la velocidad: ${String(err)}`));
       return;
@@ -587,6 +954,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   function seekToMs(ms: number) {
     const at = apiRef.current;
     if (!at) return;
+    if (countingInRef.current) cancelCountIn();
     const max = duration > 0 ? duration : ms;
     const clamped = Math.max(0, Math.min(max, ms));
     try {
@@ -720,6 +1088,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             {song.artist || 'Artista desconocido'} · tab .{song.tabFormat} ·{' '}
             {stemsReady ? 'stems separados en este equipo' : 'tab con synth nativo del motor'}
           </p>
+          <p className="hint practice-stats-line" aria-live="polite">
+            {statsSummary(stats)}
+          </p>
         </div>
         <div className="head-actions">
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuickOpen(true)}>Pedalboard rápido</button>
@@ -758,8 +1129,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             <div className="transport-row">
               <div className="transport-buttons">
                 <button type="button" className="btn btn-secondary" onClick={handleStop} aria-label="Detener">■</button>
-                <button type="button" className="btn btn-primary btn-play" disabled={loading || synthBusy} onClick={togglePlay} aria-label={playing ? 'Pausar' : 'Reproducir'}>
-                  {playing ? '❚❚' : '▶'}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-play"
+                  disabled={loading || synthBusy}
+                  onClick={togglePlay}
+                  aria-label={countingIn ? 'Cancelar cuenta atrás' : playing ? 'Pausar' : 'Reproducir'}
+                >
+                  {countingIn ? '…' : playing ? '❚❚' : '▶'}
                 </button>
                 <button type="button" className="btn btn-secondary toggle-btn" aria-pressed={looping} onClick={toggleLoop}>Bucle</button>
               </div>
@@ -768,6 +1145,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   <strong>{formatMs(time)}</strong> / {formatMs(duration)}
                   {alphaMode === 'stems' && <span className="source-tag">Stems · motor nativo</span>}
                   {alphaMode === 'tab-native' && <span className="source-tag">Tab · synth nativo</span>}
+                  {countingIn && <span className="source-tag countin-tag">Cuenta atrás…</span>}
                 </div>
                 <div
                   className="progress-line seek-line"
@@ -794,6 +1172,12 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   }}
                 >
                   <span style={{ width: `${progress}%` }} />
+                  {loopA && duration > 0 && (
+                    <i className="loop-marker marker-a" style={{ left: `${Math.min(100, Math.max(0, (loopA.ms / duration) * 100))}%` }} />
+                  )}
+                  {loopB && duration > 0 && (
+                    <i className="loop-marker marker-b" style={{ left: `${Math.min(100, Math.max(0, (loopB.ms / duration) * 100))}%` }} />
+                  )}
                 </div>
               </div>
             </div>
@@ -815,6 +1199,62 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
                   : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
               </span>
+            </div>
+            <div className="practice-tools" role="group" aria-label="Herramientas de práctica">
+              <div className="tool-group ab-group">
+                <span className="tool-label">Bucle A–B</span>
+                <button type="button" className="mini-tool" onClick={markA} disabled={loading || synthBusy} aria-label="Marcar punto A">A</button>
+                <button type="button" className="mini-tool" onClick={markB} disabled={!loopA || loading || synthBusy} aria-label="Marcar punto B">B</button>
+                <button type="button" className="mini-tool" onClick={clearLoopRange} disabled={!loopA && !loopB}>Limpiar</button>
+                <span className="hint ab-readout">
+                  {loopA ? `A ${formatMs(loopA.ms)}` : 'A —'} {loopB ? `· B ${formatMs(loopB.ms)}` : '· B —'}
+                </span>
+              </div>
+              <div className="tool-group">
+                <button type="button" className="mini-tool" aria-pressed={tools.metronome} onClick={toggleMetronome}>Metrónomo</button>
+                <button type="button" className="mini-tool" aria-pressed={tools.countIn} onClick={toggleCountIn} title="Un compás de clics antes de empezar a tocar">Count-in</button>
+              </div>
+              <div className="tool-group trainer-group">
+                <button type="button" className="mini-tool" aria-pressed={tools.trainer.enabled} onClick={toggleTrainer}>Speed trainer</button>
+                <label className="mini-select">
+                  cada
+                  <select
+                    value={tools.trainer.intervalSec}
+                    aria-label="Intervalo del speed trainer en segundos"
+                    onChange={(e) => changeTrainer({ intervalSec: Number(e.target.value) })}
+                  >
+                    {[5, 10, 20, 30, 60].map((s) => <option key={s} value={s}>{s} s</option>)}
+                  </select>
+                </label>
+                <label className="mini-select">
+                  +
+                  <select
+                    value={tools.trainer.step}
+                    aria-label="Incremento de velocidad"
+                    onChange={(e) => changeTrainer({ step: Number(e.target.value) })}
+                  >
+                    <option value={0.05}>0.05×</option>
+                    <option value={0.1}>0.10×</option>
+                  </select>
+                </label>
+                <label className="mini-select">
+                  hasta
+                  <select
+                    value={tools.trainer.target}
+                    aria-label="Velocidad objetivo del speed trainer"
+                    onChange={(e) => changeTrainer({ target: Number(e.target.value) })}
+                  >
+                    {[0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.25].map((v) => <option key={v} value={v}>{v.toFixed(2)}×</option>)}
+                  </select>
+                </label>
+                {tools.trainer.enabled && (
+                  <span className="hint trainer-readout">
+                    {speed >= tools.trainer.target - 0.001
+                      ? 'Objetivo alcanzado'
+                      : `Sube a ${Math.min(tools.trainer.target, Math.round((speed + tools.trainer.step) * 100) / 100).toFixed(2)}× cada ${tools.trainer.intervalSec} s`}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>

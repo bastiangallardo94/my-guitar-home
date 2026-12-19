@@ -161,3 +161,11 @@ export interface TabSynthInfo {
   renderMs: number;
   track: number;
 }
+
+export interface PracticeStats {
+  songId: string;
+  totalMs: number;
+  sessions: number;
+  maxSpeed: number;
+  lastPracticedAt: number;
+}

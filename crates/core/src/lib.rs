@@ -93,6 +93,16 @@ pub struct FxModelRecord {
     pub rel_path: String,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeStats {
+    pub song_id: String,
+    pub total_ms: i64,
+    pub sessions: i64,
+    pub max_speed: f64,
+    pub last_practiced_at: i64,
+}
+
 mod stems;
 pub mod synth;
 pub use stems::{StemConfig, StemJobStatus, StemManager};
@@ -222,6 +232,13 @@ impl Library {
                 file_name TEXT NOT NULL,
                 rel_path TEXT NOT NULL,
                 created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS practice_stats (
+                song_id TEXT PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+                total_ms INTEGER NOT NULL DEFAULT 0,
+                sessions INTEGER NOT NULL DEFAULT 0,
+                max_speed REAL NOT NULL DEFAULT 0,
+                last_practiced_at INTEGER NOT NULL DEFAULT 0
             );",
         )
         .map_err(|e| e.to_string())
@@ -548,6 +565,87 @@ impl Library {
             .map_err(|e| e.to_string())?;
         let _ = fs::remove_dir_all(self.data_dir.join("fx").join(node_id));
         Ok(())
+    }
+
+    /* --------------------------- Estadísticas de práctica --------------------------- */
+
+    fn read_practice_stats(conn: &Connection, song_id: &str) -> Result<PracticeStats, String> {
+        conn.query_row(
+            "SELECT song_id, total_ms, sessions, max_speed, last_practiced_at FROM practice_stats WHERE song_id = ?1",
+            params![song_id],
+            |row| {
+                Ok(PracticeStats {
+                    song_id: row.get(0)?,
+                    total_ms: row.get(1)?,
+                    sessions: row.get(2)?,
+                    max_speed: row.get(3)?,
+                    last_practiced_at: row.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+        .map(|opt| opt.unwrap_or_else(|| PracticeStats {
+            song_id: song_id.to_string(),
+            ..PracticeStats::default()
+        }))
+    }
+
+    pub fn record_practice(
+        &self,
+        song_id: &str,
+        delta_ms: i64,
+        max_speed: f64,
+        new_session: bool,
+    ) -> Result<PracticeStats, String> {
+        let conn = self.connect()?;
+        if !self.song_exists(&conn, song_id)? {
+            return Err("Canción no encontrada.".into());
+        }
+        let delta = delta_ms.clamp(0, 24 * 60 * 60 * 1000);
+        let speed = if max_speed.is_finite() {
+            max_speed.clamp(0.0, 4.0)
+        } else {
+            0.0
+        };
+        let sessions = if new_session { 1 } else { 0 };
+        conn.execute(
+            "INSERT INTO practice_stats (song_id, total_ms, sessions, max_speed, last_practiced_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(song_id) DO UPDATE SET
+               total_ms = total_ms + excluded.total_ms,
+               sessions = sessions + excluded.sessions,
+               max_speed = MAX(max_speed, excluded.max_speed),
+               last_practiced_at = excluded.last_practiced_at",
+            params![song_id, delta, sessions, speed, now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::read_practice_stats(&conn, song_id)
+    }
+
+    pub fn practice_stats(&self, song_id: &str) -> Result<PracticeStats, String> {
+        let conn = self.connect()?;
+        Self::read_practice_stats(&conn, song_id)
+    }
+
+    pub fn list_practice_stats(&self) -> Result<Vec<PracticeStats>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare("SELECT song_id, total_ms, sessions, max_speed, last_practiced_at FROM practice_stats")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(PracticeStats {
+                    song_id: row.get(0)?,
+                    total_ms: row.get(1)?,
+                    sessions: row.get(2)?,
+                    max_speed: row.get(3)?,
+                    last_practiced_at: row.get(4)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn list_songs(&self) -> Result<Vec<Song>, String> {
@@ -1148,6 +1246,45 @@ mod tests {
         lib.remove_fx_model("node-1").expect("remove");
         assert!(lib.read_fx_model("node-1").expect("read2").is_none());
         assert_eq!(lib.list_fx_models().expect("list2").len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn practice_stats_accumulate() {
+        let dir = temp_dir();
+        let lib = Library::new(dir.clone()).expect("library");
+        let song = lib
+            .import_tab(ImportTabInput {
+                file_name: "riff.gp5".into(),
+                data: vec![1, 2, 3],
+                title: "Riff".into(),
+                artist: "".into(),
+                tracks: vec![],
+            })
+            .expect("import");
+        let empty = lib.practice_stats(&song.id).expect("empty");
+        assert_eq!(empty.total_ms, 0);
+        let s1 = lib
+            .record_practice(&song.id, 60_000, 0.9, true)
+            .expect("rec1");
+        assert_eq!(s1.total_ms, 60_000);
+        assert_eq!(s1.sessions, 1);
+        assert!((s1.max_speed - 0.9).abs() < 1e-6);
+        let s2 = lib
+            .record_practice(&song.id, 30_000, 1.1, false)
+            .expect("rec2");
+        assert_eq!(s2.total_ms, 90_000);
+        assert_eq!(s2.sessions, 1);
+        assert!((s2.max_speed - 1.1).abs() < 1e-6);
+        let s3 = lib
+            .record_practice(&song.id, 5_000, 0.75, true)
+            .expect("rec3");
+        assert_eq!(s3.sessions, 2);
+        assert!((s3.max_speed - 1.1).abs() < 1e-6);
+        assert_eq!(lib.list_practice_stats().expect("list").len(), 1);
+        assert!(lib.record_practice("no-existe", 1000, 1.0, true).is_err());
+        lib.delete_song(&song.id).expect("delete");
+        assert!(lib.list_practice_stats().expect("list2").is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ImportTabInput, Levels, LoadedExtra, PlayerInfo, Song, StemJobStatus, TabData, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
+import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, EngineInfo, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, TabData, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -59,6 +59,10 @@ export const api = {
     invoke<TabSynthInfo>('render_tab_synth', bytes, {
       headers: { 'x-song-id': songId, 'x-track-index': String(trackIndex) },
     }),
+  recordPractice: (songId: string, deltaMs: number, maxSpeed: number, newSession: boolean) =>
+    invoke<PracticeStats>('record_practice', { songId, deltaMs, maxSpeed, newSession }),
+  practiceStats: (songId: string) => invoke<PracticeStats>('practice_stats', { songId }),
+  listPracticeStats: () => invoke<PracticeStats[]>('list_practice_stats'),
   appInfo: () => invoke<AppInfo>('app_info'),
   openExternal: (url: string) => openUrl(url),
 };

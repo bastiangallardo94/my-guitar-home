@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { formatPracticeTime } from '../lib/practiceTools';
 import { initials, instrumentLabel, normalizeInstrument } from '../lib/format';
 import { parseTabMetadata } from '../lib/alpha';
 import { findAnyPreset, loadUserPresets, presetForSong } from '../lib/rig';
-import type { Song } from '../types';
+import type { PracticeStats, Song } from '../types';
 
 interface Props {
   songs: Song[];
@@ -19,6 +20,23 @@ const ACCEPT = '.gp,.gp3,.gp4,.gp5,.gp6,.gpx,.musicxml,.mxl,.xml,.capx,.alphatex
 export default function LibraryView({ songs, loading, error, onRefresh, onPractice, onNotify }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [statsMap, setStatsMap] = useState<Record<string, PracticeStats>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listPracticeStats()
+      .then((list) => {
+        if (cancelled) return;
+        const map: Record<string, PracticeStats> = {};
+        for (const st of list) map[st.songId] = st;
+        setStatsMap(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [songs]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -102,6 +120,13 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
               <div className="song-body">
                 <h2 className="song-title">{song.title}</h2>
                 <p className="song-artist">{song.artist || 'Artista desconocido'}</p>
+                {statsMap[song.id] && statsMap[song.id].totalMs > 0 && (
+                  <p className="song-stats">
+                    Practicado {formatPracticeTime(statsMap[song.id].totalMs)}
+                    {statsMap[song.id].sessions > 1 ? ` · ${statsMap[song.id].sessions} sesiones` : ''}
+                    {statsMap[song.id].maxSpeed > 0 ? ` · máx ${statsMap[song.id].maxSpeed.toFixed(2)}×` : ''}
+                  </p>
+                )}
                 <div className="chips">
                   {song.tracks.map((t) => <span key={t.id} className="chip">{instrumentLabel(t.instrument)}</span>)}
                   {song.hasStems ? (
