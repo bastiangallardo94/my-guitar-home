@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150" role="img" aria-label="Fuzz">
+<title>Fuzz</title>
+<defs>
+  <filter id="rough" x="-8%" y="-8%" width="116%" height="116%">
+    <feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="53" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <pattern id="ht" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+    <circle cx="1.9" cy="1.9" r="1.25" fill="#1d1a16" opacity=".34"/>
+  </pattern>
+  <pattern id="htLight" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+    <circle cx="1.9" cy="1.9" r="1.25" fill="#f7f1e3" opacity=".5"/>
+  </pattern>
+  <clipPath id="bodyClip">
+    <rect x="46" y="11" width="108" height="126" rx="13"/>
+  </clipPath>
+</defs>
+<g transform="rotate(-3 100 76)">
+  <g filter="url(#rough)">
+    <!-- sombra dura desplazada -->
+    <rect x="52" y="17" width="108" height="126" rx="13" fill="#1d1a16"/>
+    <!-- cuerpo -->
+    <g clip-path="url(#bodyClip)">
+      <rect x="46" y="11" width="108" height="126" rx="13" fill="#d65a2b"/>
+      <rect x="46" y="11" width="108" height="126" fill="url(#ht)"/>
+      <path d="M46 11h108v26c-32 9-74 9-108 1Z" fill="#ffffff" opacity=".14"/>
+      <path d="M138 11h16v126h-16Z" fill="#1d1a16" opacity=".10"/>
+    </g>
+    <rect x="46" y="11" width="108" height="126" rx="13" fill="none" stroke="#1d1a16" stroke-width="4"/>
+    <!-- perillas de jack arriba -->
+    <circle cx="72" cy="12" r="4.4" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.4"/>
+    <circle cx="128" cy="12" r="4.4" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.4"/>
+    <!-- placa frontal -->
+    <rect x="56" y="21" width="88" height="108" rx="8" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.6"/>
+    <rect x="60.5" y="25.5" width="79" height="99" rx="5" fill="none" stroke="#1d1a16" stroke-width="1" stroke-dasharray="3 3" opacity=".5"/>
+    <!-- tornillos -->
+    <circle cx="64" cy="121" r="2.3" fill="#1d1a16"/>
+    <circle cx="136" cy="121" r="2.3" fill="#1d1a16"/>
+    <!-- LED -->
+    <circle cx="64" cy="30" r="4.2" fill="#1d1a16"/>
+    <circle cx="64" cy="30" r="2.5" fill="#f2c230"/>
+  </g>
+  <!-- emblema -->
+  <g filter="url(#rough)">
+    
+  <polygon points="100.0,14.0 105.3,27.6 114.9,20.6 114.6,32.5 129.4,28.7 120.6,41.2 137.6,44.4 121.8,51.7 131.5,60.9 118.1,61.5 121.5,73.3 110.2,68.5 108.8,84.8 100.0,71.0 91.1,85.0 89.8,68.5 78.3,73.4 81.9,61.5 68.8,60.8 78.2,51.7 62.6,44.5 79.4,41.2 70.4,28.6 85.4,32.5 85.1,20.6 94.7,27.6" fill="#1d1a16" transform="translate(3 3)"/>
+  <polygon points="100.0,14.0 105.3,27.6 114.9,20.6 114.6,32.5 129.4,28.7 120.6,41.2 137.6,44.4 121.8,51.7 131.5,60.9 118.1,61.5 121.5,73.3 110.2,68.5 108.8,84.8 100.0,71.0 91.1,85.0 89.8,68.5 78.3,73.4 81.9,61.5 68.8,60.8 78.2,51.7 62.6,44.5 79.4,41.2 70.4,28.6 85.4,32.5 85.1,20.6 94.7,27.6" fill="#f2c230" stroke="#1d1a16" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="100.0,23.0 104.1,32.5 110.7,28.6 111.3,36.3 121.9,33.9 115.9,43.0 128.6,45.5 116.9,51.0 123.1,57.8 114.0,58.7 115.6,66.6 107.9,64.1 106.7,76.1 100.0,66.0 93.3,76.3 92.1,64.1 84.3,66.7 86.0,58.7 77.2,57.7 83.1,51.0 71.5,45.5 84.1,43.0 77.8,33.7 88.7,36.3 89.3,28.6 95.9,32.5" fill="#d65a2b" stroke="#1d1a16" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="91" cy="45" r="5.6" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.2"/>
+  <circle cx="109" cy="45" r="5.6" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.2"/>
+  <circle cx="92.5" cy="46" r="2.3" fill="#1d1a16"/><circle cx="107.5" cy="46" r="2.3" fill="#1d1a16"/>
+  <path d="M88 58l4.5 4 4.5-5 5.5 5 4-5" fill="none" stroke="#1d1a16" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  </g>
+  
+  <g>
+    <circle cx="78" cy="91" r="10.5" fill="#1d1a16"/>
+    <circle cx="78" cy="91" r="7.9" fill="#f2c230" stroke="#1d1a16" stroke-width="1.6"/>
+    <path d="M78 91 L73.5 85.6" stroke="#1d1a16" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="78" cy="91" r="1.8" fill="#1d1a16"/>
+  </g>
+  <g>
+    <circle cx="122" cy="91" r="10.5" fill="#1d1a16"/>
+    <circle cx="122" cy="91" r="7.9" fill="#f7f1e3" stroke="#1d1a16" stroke-width="1.6"/>
+    <path d="M122 91 L126.5 85.6" stroke="#1d1a16" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="122" cy="91" r="1.8" fill="#1d1a16"/>
+  </g>
+  <g>
+    <circle cx="100" cy="116" r="12" fill="#1d1a16"/>
+    <circle cx="100" cy="116" r="8.6" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.2"/>
+    <circle cx="100" cy="116" r="4.2" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2"/>
+    <path d="M97.8 114.4 a3.4 3.4 0 0 1 4.4 0" fill="none" stroke="#1d1a16" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</g>
+</svg>

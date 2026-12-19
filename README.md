@@ -29,6 +29,33 @@ Prueba estos recorridos:
 6. **Ajustes** (engranaje en la barra superior) → buffer/frecuencia y latencia estimada; modelo de stems; tema claro/oscuro; «Borrar caché de stems»; onboarding con el icono de ayuda.
 7. Prueba el **modo oscuro**, los estados vacíos, filtros sin resultados y las confirmaciones de borrado.
 
+## Implementación (Fase 1 en curso)
+
+Ya hay una primera rebanada funcional de la app de escritorio (**Tauri 2 + React/TypeScript + Rust**):
+
+- **Biblioteca local:** importa `.gp3–.gp8`, `.gpx`, `.gp`, `.musicxml/.mxl`, `.xml`, `.capx` y `.alphatex`; extrae título, artista y pistas con alphaTab y guarda el archivo + metadatos en SQLite (`<app_data_dir>/library.db` y `tabs/`). Eliminar con confirmación.
+- **Práctica:** render de la tablatura con alphaTab 1.9, selector de pista, reproducción con el SoundFont incluido (Sonivox), pausa/stop, velocidad 0.5×–1.25×, bucle y cursor.
+- **Buscar:** coincidencias locales + catálogo público de Songsterr (`/api/search`) con filtros de instrumento/dificultad y botón «Ver en Songsterr» que abre la ficha en el navegador.
+- **Guitarra:** enumeración de dispositivos de entrada/salida con CPAL y **medidor de nivel en vivo** de la interfaz (probado con el flujo de la Scarlett 2i2).
+- **Ajustes:** dispositivos detectados, versión y licencia.
+- **Siguiente iteración:** audio de la canción + separación de stems (worker + modelos), mezcla stems/MIDI, motor de audio nativo completo (transporte/synth propios), cadena FX/pedalboard con temas, afinador, presets y empaquetado final.
+
+### Cómo ejecutar en desarrollo
+
+Requisitos: Node 20+, Rust (instalado con `rustup` en `~/.cargo`) y en Linux las librerías WebKitGTK 4.1 / GTK3 / ALSA (ya presentes en Omarchy).
+
+```bash
+source "$HOME/.cargo/env"    # añade esto a tu ~/.bashrc si abres una terminal nueva
+npm install
+npm run tauri dev            # abre la app de escritorio
+# otras comprobaciones
+npm run build                # typecheck + build del frontend
+cargo test -p mgh-core       # pruebas de biblioteca/catálogo (slug, afinaciones, import)
+cargo build -p my-guitar-home
+```
+
+Estructura: `src/` (UI React + alphaTab + estilos), `src-tauri/` (shell Tauri, comandos IPC), `crates/core` (SQLite, importación, catálogo Songsterr), `crates/audio-engine` (CPAL, entrada y medidor), `fixtures/` (tab original de prueba en MusicXML). El arte SVG de los pedales también está copiado en `public/img/pedals/` para la vista Guitarra.
+
 ## Documentación
 
 | Documento | Contenido |

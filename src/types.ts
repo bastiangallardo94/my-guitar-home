@@ -1,0 +1,71 @@
+export type Instrument = 'guitar' | 'bass' | 'drums' | 'vocals' | 'piano' | 'other';
+
+export interface TrackInfo {
+  id: string;
+  idx: number;
+  instrument: Instrument;
+  name: string;
+  tuning?: string | null;
+  difficulty?: number | null;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  tabFormat: string;
+  tracks: TrackInfo[];
+  createdAt: number;
+}
+
+export interface ImportTrack {
+  instrument: Instrument;
+  name: string;
+  tuning?: string | null;
+  difficulty?: number | null;
+}
+
+export interface ImportTabInput {
+  fileName: string;
+  data: number[];
+  title: string;
+  artist: string;
+  tracks: ImportTrack[];
+}
+
+export interface TabData {
+  fileName: string;
+  data: number[];
+}
+
+export interface CatalogTrack {
+  instrument: string;
+  name?: string | null;
+  difficulty?: number | null;
+}
+
+export interface CatalogSong {
+  songId: number;
+  title: string;
+  artist: string;
+  tracks: CatalogTrack[];
+  defaultTrack: number;
+  difficulty?: number | null;
+  tuning?: number[] | null;
+  url: string;
+  revisionId?: number | null;
+}
+
+export interface AudioDevices {
+  inputs: string[];
+  outputs: string[];
+  defaultInput?: string | null;
+  defaultOutput?: string | null;
+  defaultSampleRate?: number | null;
+}
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  license: string;
+}

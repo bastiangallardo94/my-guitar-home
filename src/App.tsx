@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, isTauri } from './api';
+import LibraryView from './views/LibraryView';
+import PracticeView from './views/PracticeView';
+import RigView from './views/RigView';
+import SearchView from './views/SearchView';
+import SettingsView from './views/SettingsView';
+import type { Song } from './types';
+
+type View = 'buscar' | 'biblioteca' | 'practica' | 'guitarra' | 'ajustes';
+
+const NAV: { id: View; label: string }[] = [
+  { id: 'buscar', label: 'Buscar' },
+  { id: 'biblioteca', label: 'Biblioteca' },
+  { id: 'practica', label: 'Práctica' },
+  { id: 'guitarra', label: 'Guitarra' },
+];
+
+export default function App() {
+  const [view, setView] = useState<View>('biblioteca');
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [currentSong, setCurrentSong] = useState<Song | null>(null);
+  const [toast, setToast] = useState('');
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(''), 5000);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const refreshSongs = useCallback(async () => {
+    try {
+      const list = await api.listSongs();
+      setSongs(list);
+      setError('');
+      setCurrentSong((prev) => (prev ? list.find((s) => s.id === prev.id) ?? prev : prev));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) {
+      setLoading(false);
+      setError('Esta app necesita ejecutarse dentro de Tauri (npm run tauri dev). El navegador no tiene acceso a la biblioteca ni al audio.');
+      return;
+    }
+    void refreshSongs();
+  }, [refreshSongs]);
+
+  function openSong(song: Song) {
+    setCurrentSong(song);
+    setView('practica');
+  }
+
+  const practiceSong = currentSong ?? songs[0] ?? null;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <button type="button" className="brand" onClick={() => setView('biblioteca')} aria-label="My Guitar Home, ir a Biblioteca">
+          <span className="brand-mark" aria-hidden="true">♪</span>
+          <span className="brand-text"><strong>My Guitar</strong><span>Home</span></span>
+        </button>
+        <nav className="top-nav" aria-label="Principal">
+          <ul className="nav-list">
+            {NAV.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="nav-item"
+                  aria-current={view === item.id ? 'page' : undefined}
+                  onClick={() => setView(item.id)}
+                >
+                  {item.label}
+                  {item.id === 'biblioteca' && <span className="nav-badge">{songs.length}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="top-spacer" />
+        <div className="top-tools">
+          {practiceSong && (
+            <button type="button" className="now-chip" onClick={() => setView('practica')} aria-label="Ir a Práctica">
+              <span className="now-chip-text"><strong>{practiceSong.title}</strong><small>{practiceSong.artist || 'Artista desconocido'}</small></span>
+            </button>
+          )}
+          <button type="button" className={`icon-btn ${view === 'ajustes' ? 'is-active' : ''}`} onClick={() => setView('ajustes')} aria-label="Ajustes" title="Ajustes">⚙</button>
+        </div>
+      </header>
+
+      <main className="main" id="main">
+        {error && view === 'biblioteca' && <div className="global-error" role="alert">{error}</div>}
+
+        {view === 'buscar' && <SearchView songs={songs} onPractice={openSong} onNotify={notify} />}
+        {view === 'biblioteca' && (
+          <LibraryView songs={songs} loading={loading} error="" onRefresh={refreshSongs} onPractice={openSong} onNotify={notify} />
+        )}
+        {view === 'practica' && (
+          practiceSong ? (
+            <PracticeView key={practiceSong.id} song={practiceSong} onBack={() => setView('biblioteca')} onNotify={notify} />
+          ) : (
+            <div className="view-inner">
+              <div className="empty-state card">
+                <span className="empty-ic" aria-hidden="true">♪</span>
+                <h2>Elige una canción para practicar</h2>
+                <p>Tu biblioteca está vacía. Importa una tab para empezar.</p>
+                <button type="button" className="btn btn-primary" onClick={() => setView('biblioteca')}>Ir a Biblioteca</button>
+              </div>
+            </div>
+          )
+        )}
+        {view === 'guitarra' && <RigView onNotify={notify} />}
+        {view === 'ajustes' && <SettingsView onNotify={notify} />}
+      </main>
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast('')} aria-label="Cerrar notificación">×</button>
+        </div>
+      )}
+    </div>
+  );
+}

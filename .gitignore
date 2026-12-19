@@ -25,3 +25,6 @@ npm-debug.log*
 
 # Temporales
 .tmp/
+
+# Tauri
+src-tauri/gen/

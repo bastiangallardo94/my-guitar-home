@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150" role="img" aria-label="Cabinet 4x12">
+<title>Cabinet 4x12</title>
+<defs>
+  <filter id="rough" x="-8%" y="-8%" width="116%" height="116%">
+    <feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="47" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <pattern id="ht" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+    <circle cx="1.9" cy="1.9" r="1.25" fill="#1d1a16" opacity=".34"/>
+  </pattern>
+  <pattern id="htLight" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+    <circle cx="1.9" cy="1.9" r="1.25" fill="#f7f1e3" opacity=".5"/>
+  </pattern>
+  <clipPath id="bodyClip">
+    <rect x="46" y="11" width="108" height="126" rx="13"/>
+  </clipPath>
+</defs>
+<g transform="rotate(-3 100 76)">
+  <g filter="url(#rough)">
+    <!-- sombra dura desplazada -->
+    <rect x="52" y="17" width="108" height="126" rx="13" fill="#1d1a16"/>
+    <!-- cuerpo -->
+    <g clip-path="url(#bodyClip)">
+      <rect x="46" y="11" width="108" height="126" rx="13" fill="#1d1a16"/>
+      <rect x="46" y="11" width="108" height="126" fill="url(#ht)"/>
+      <path d="M46 11h108v26c-32 9-74 9-108 1Z" fill="#ffffff" opacity=".14"/>
+      <path d="M138 11h16v126h-16Z" fill="#1d1a16" opacity=".10"/>
+    </g>
+    <rect x="46" y="11" width="108" height="126" rx="13" fill="none" stroke="#1d1a16" stroke-width="4"/>
+    <!-- perillas de jack arriba -->
+    <circle cx="72" cy="12" r="4.4" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.4"/>
+    <circle cx="128" cy="12" r="4.4" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.4"/>
+    <!-- placa frontal -->
+    <rect x="56" y="21" width="88" height="108" rx="8" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.6"/>
+    <rect x="60.5" y="25.5" width="79" height="99" rx="5" fill="none" stroke="#1d1a16" stroke-width="1" stroke-dasharray="3 3" opacity=".5"/>
+    <!-- tornillos -->
+    <circle cx="64" cy="121" r="2.3" fill="#1d1a16"/>
+    <circle cx="136" cy="121" r="2.3" fill="#1d1a16"/>
+    <!-- LED -->
+    <circle cx="64" cy="30" r="4.2" fill="#1d1a16"/>
+    <circle cx="64" cy="30" r="2.5" fill="#f2c230"/>
+  </g>
+  <!-- emblema -->
+  <g filter="url(#rough)">
+    
+  <rect x="66" y="27" width="68" height="52" rx="5" fill="#1d1a16" stroke="#1d1a16" stroke-width="3"/>
+  <rect x="69" y="30" width="62" height="46" rx="3" fill="url(#ht)" opacity=".8"/>
+  <g stroke="#1d1a16" stroke-width="2.2">
+    <circle cx="84" cy="42" r="9.5" fill="#f7f1e3"/><circle cx="116" cy="42" r="9.5" fill="#f7f1e3"/>
+    <circle cx="84" cy="66" r="9.5" fill="#f7f1e3"/><circle cx="116" cy="66" r="9.5" fill="#f7f1e3"/>
+  </g>
+  <circle cx="84" cy="42" r="3.6" fill="#d65a2b"/><circle cx="116" cy="42" r="3.6" fill="#d65a2b"/>
+  <circle cx="84" cy="66" r="3.6" fill="#d65a2b"/><circle cx="116" cy="66" r="3.6" fill="#d65a2b"/>
+  <circle cx="84" cy="42" r="6" fill="none" stroke="#1d1a16" stroke-width="1.4"/><circle cx="116" cy="42" r="6" fill="none" stroke="#1d1a16" stroke-width="1.4"/>
+  <circle cx="84" cy="66" r="6" fill="none" stroke="#1d1a16" stroke-width="1.4"/><circle cx="116" cy="66" r="6" fill="none" stroke="#1d1a16" stroke-width="1.4"/>
+  <path d="M66 38h-5v12h5M134 38h5v12h-5" fill="#f2c230" stroke="#1d1a16" stroke-width="2"/>
+
+  </g>
+  
+  <g>
+    <circle cx="78" cy="91" r="10.5" fill="#1d1a16"/>
+    <circle cx="78" cy="91" r="7.9" fill="#f7f1e3" stroke="#1d1a16" stroke-width="1.6"/>
+    <path d="M78 91 L73.5 85.6" stroke="#1d1a16" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="78" cy="91" r="1.8" fill="#1d1a16"/>
+  </g>
+  <g>
+    <circle cx="122" cy="91" r="10.5" fill="#1d1a16"/>
+    <circle cx="122" cy="91" r="7.9" fill="#f7f1e3" stroke="#1d1a16" stroke-width="1.6"/>
+    <path d="M122 91 L126.5 85.6" stroke="#1d1a16" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="122" cy="91" r="1.8" fill="#1d1a16"/>
+  </g>
+  <g>
+    <circle cx="100" cy="116" r="12" fill="#1d1a16"/>
+    <circle cx="100" cy="116" r="8.6" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2.2"/>
+    <circle cx="100" cy="116" r="4.2" fill="#f7f1e3" stroke="#1d1a16" stroke-width="2"/>
+    <path d="M97.8 114.4 a3.4 3.4 0 0 1 4.4 0" fill="none" stroke="#1d1a16" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</g>
+</svg>
