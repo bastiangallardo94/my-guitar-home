@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { useModalFocus } from '../lib/useModalFocus';
 import {
   EFFECT_DEFS,
   PEDAL_THEMES,
@@ -31,7 +32,7 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   const [theme, setTheme] = useState<PedalThemeId>(initial.theme);
   const [nodes, setNodes] = useState<RigNode[]>(initial.nodes);
   const [selectedId, setSelectedId] = useState<string | null>(initial.nodes[0]?.id ?? null);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const selected = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
 
@@ -42,14 +43,10 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   useEffect(() => {
     // Asegura que el motor tenga el mismo rig que la vista Guitarra.
     api.setFxChain(toFxSpecs(initial.nodes)).catch(() => undefined);
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useModalFocus(dialogRef, onClose);
 
   function applyPreset(name: string) {
     const next = nodesFromAnyPreset(name, userPresets);
@@ -76,10 +73,12 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   return (
     <div className="modal-overlay" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="quick-rig card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="quick-rig-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="quick-rig-head">
@@ -87,7 +86,7 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
             <span className="eyebrow">Rig rápido</span>
             <h2 id="quick-rig-title">Pedalboard</h2>
           </div>
-          <button ref={closeRef} type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar pedalboard rápido">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar pedalboard rápido">
             ✕ Cerrar
           </button>
         </header>

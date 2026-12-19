@@ -33,7 +33,10 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/icon.png"
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ],
     "resources": {
       "../worker/mgh_worker.py": "worker/mgh_worker.py",
@@ -41,6 +44,29 @@
       "../worker/setup.sh": "worker/setup.sh",
       "../worker/README.md": "worker/README.md",
       "../public/soundfont/sonivox.sf2": "soundfont/sonivox.sf2"
+    },
+    "publisher": "My Guitar Home",
+    "homepage": "https://github.com/bastiangallardo94/my-guitar-home",
+    "copyright": "© 2026 My Guitar Home · GPL-3.0-or-later",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
+    "linux": {
+      "deb": {
+        "recommends": [
+          "ffmpeg"
+        ],
+        "section": "sound"
+      },
+      "rpm": {}
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      }
     }
   }
 }

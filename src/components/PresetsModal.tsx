@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useModalFocus } from '../lib/useModalFocus';
 import {
   PEDAL_THEMES,
   RIG_PRESETS,
@@ -45,19 +46,12 @@ export default function PresetsModal({
   onClose,
 }: Props) {
   const [action, setAction] = useState<Action>({ mode: 'save', value: '', error: '' });
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const options = useMemo(() => allPresetOptions(userPresets), [userPresets]);
   const currentThemeName = PEDAL_THEMES.find((t) => t.id === currentTheme)?.name ?? currentTheme;
 
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useModalFocus(dialogRef, onClose);
 
   const actionSource = action.mode === 'save' ? '' : action.source;
   useEffect(() => {
@@ -113,10 +107,12 @@ export default function PresetsModal({
   return (
     <div className="modal-overlay" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="quick-rig presets-modal card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="presets-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="quick-rig-head">
@@ -124,7 +120,7 @@ export default function PresetsModal({
             <span className="eyebrow">Rig</span>
             <h2 id="presets-title">Presets</h2>
           </div>
-          <button ref={closeRef} type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             ✕ Cerrar
           </button>
         </header>

@@ -1189,6 +1189,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   aria-valuemin={0}
                   aria-valuemax={Math.round(duration)}
                   aria-valuenow={Math.round(time)}
+                  aria-valuetext={`${formatMs(time)} de ${formatMs(duration)}`}
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     if (rect.width > 0 && duration > 0) {
@@ -1202,6 +1203,15 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                     } else if (e.key === 'Home') {
                       e.preventDefault();
                       seekToMs(0);
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      seekToMs(duration);
+                    } else if (e.key === 'PageUp') {
+                      e.preventDefault();
+                      seekToMs(time + 10000);
+                    } else if (e.key === 'PageDown') {
+                      e.preventDefault();
+                      seekToMs(time - 10000);
                     }
                   }}
                 >

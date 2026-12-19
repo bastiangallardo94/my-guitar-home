@@ -65,6 +65,16 @@ export default function App() {
 
   return (
     <div className="app">
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={() => {
+          const main = document.getElementById('main');
+          main?.focus();
+        }}
+      >
+        Saltar al contenido
+      </a>
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('biblioteca')} aria-label="My Guitar Home, ir a Biblioteca">
           <span className="brand-mark" aria-hidden="true">♪</span>
@@ -98,7 +108,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main" id="main">
+      <main className="main" id="main" tabIndex={-1}>
         {error && view === 'biblioteca' && <div className="global-error" role="alert">{error}</div>}
 
         {view === 'buscar' && <SearchView songs={songs} onPractice={openSong} onNotify={notify} />}
@@ -133,7 +143,7 @@ export default function App() {
       </main>
 
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className="toast" role="status" aria-live="polite" aria-atomic="true">
           <span>{toast}</span>
           <button type="button" onClick={() => setToast('')} aria-label="Cerrar notificación">×</button>
         </div>
