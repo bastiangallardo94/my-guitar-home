@@ -169,3 +169,11 @@ export interface PracticeStats {
   maxSpeed: number;
   lastPracticedAt: number;
 }
+
+export interface ExportResult {
+  path: string;
+  format: string;
+  durationMs: number;
+  sampleRate: number;
+  bytes: number;
+}

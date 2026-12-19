@@ -2,6 +2,7 @@ use mgh_audio::{
     AudioEngine, EngineInfo, FxNodeSpec, Levels, LoadedExtra, PlayerInfo, TunerStatus,
 };
 use mgh_core::{
+    export::{export_backing as core_export_backing, ExportResult, MixChannel},
     AudioInfo, CatalogSong, ImportTabInput, Library, PracticeStats, Song, StemConfig,
     StemJobStatus, StemManager, TabData,
 };
@@ -541,6 +542,32 @@ fn list_practice_stats(state: State<AppState>) -> Result<Vec<PracticeStats>, Str
 }
 
 #[tauri::command]
+async fn export_backing(
+    state: State<'_, AppState>,
+    song_id: String,
+    mix: std::collections::BTreeMap<String, MixChannel>,
+    format: String,
+    path: String,
+) -> Result<ExportResult, String> {
+    let stored = state
+        .library
+        .stem_set(&song_id)?
+        .ok_or_else(|| "Esta canción aún no tiene stems separados.".to_string())?;
+    let dir = state.library.data_dir().join(&stored.rel_dir);
+    let files: Vec<(String, PathBuf)> = stored
+        .stems
+        .iter()
+        .map(|s| (s.kind.clone(), dir.join(&s.file_name)))
+        .collect();
+    let out_path = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || {
+        core_export_backing(&files, &mix, &format, &out_path)
+    })
+    .await
+    .map_err(|e| format!("La exportación falló: {e}"))?
+}
+
+#[tauri::command]
 fn app_info() -> serde_json::Value {
     serde_json::json!({
         "name": "My Guitar Home",
@@ -553,6 +580,7 @@ fn app_info() -> serde_json::Value {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let library = Library::new(data_dir)?;
@@ -619,6 +647,7 @@ pub fn run() {
             load_fx_ir,
             list_fx_models,
             remove_fx_model,
+            export_backing,
             record_practice,
             practice_stats,
             list_practice_stats,

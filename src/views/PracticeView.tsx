@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { save } from '@tauri-apps/plugin-dialog';
 import * as alphaTab from '@coderline/alphatab';
 import { api } from '../api';
 import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
@@ -164,6 +165,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [loadingStems, setLoadingStems] = useState(false);
   const [mix, setMix] = useState<StemMixState>({});
   const [sourceChoice, setSourceChoice] = useState<'stems' | 'tab' | null>(null);
+  const [exportFormat, setExportFormat] = useState<'wav' | 'flac' | 'mp3'>('wav');
+  const [exportBusy, setExportBusy] = useState(false);
   const [sepStartedAt, setSepStartedAt] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -1057,6 +1060,37 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     }
   }
 
+  async function handleExportBacking() {
+    if (!stemsInfo) return;
+    setError('');
+    let target: string | null = null;
+    try {
+      const base =
+        (song.title || 'backing')
+          .replace(/[\\/:*?"<>|]+/g, '_')
+          .trim() || 'backing';
+      target = await save({
+        title: 'Exportar backing sin guitarra',
+        defaultPath: `${base} - backing.${exportFormat}`,
+        filters: [{ name: exportFormat.toUpperCase(), extensions: [exportFormat] }],
+      });
+    } catch (err) {
+      setError(`No se pudo abrir el diálogo de guardado: ${String(err)}`);
+      return;
+    }
+    if (!target) return;
+    setExportBusy(true);
+    try {
+      const res = await api.exportBacking(song.id, mix, exportFormat, target);
+      const kb = Math.max(1, Math.round(res.bytes / 1024));
+      onNotify(`Backing exportado (${kb} KB): ${res.path}`);
+    } catch (err) {
+      setError(`No se pudo exportar el backing: ${String(err)}`);
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   function updateMix(next: StemMixState) {
     setMix(next);
     storeMix(song.id, next);
@@ -1430,6 +1464,30 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                             ? 'Pulsa ▶ para escuchar. El motor de audio se inicia solo si estaba detenido.'
                             : 'Fuente Tab (MIDI): se sintetiza el tab con SoundFont.'}
                         </span>
+                        <div className="export-row" aria-label="Exportar backing">
+                          <label className="tool-label" htmlFor="export-format">Exportar backing</label>
+                          <select
+                            id="export-format"
+                            className="select select-sm"
+                            value={exportFormat}
+                            aria-label="Formato de exportación"
+                            onChange={(e) => setExportFormat(e.target.value as 'wav' | 'flac' | 'mp3')}
+                          >
+                            <option value="wav">WAV</option>
+                            <option value="flac">FLAC</option>
+                            <option value="mp3">MP3 192k</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={exportBusy}
+                            title="Aplica la mezcla actual (M/S/volumen)"
+                            onClick={() => void handleExportBacking()}
+                          >
+                            {exportBusy ? 'Exportando…' : 'Exportar'}
+                          </button>
+                        </div>
+                        <span className="hint">La exportación aplica la mezcla actual (M/S/volumen); WAV/FLAC/MP3 se codifican en este equipo.</span>
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleClearStems()}>
                           Borrar stems
                         </button>

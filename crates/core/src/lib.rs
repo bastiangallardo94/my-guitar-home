@@ -103,6 +103,7 @@ pub struct PracticeStats {
     pub last_practiced_at: i64,
 }
 
+pub mod export;
 mod stems;
 pub mod synth;
 pub use stems::{StemConfig, StemJobStatus, StemManager};

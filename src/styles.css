@@ -481,3 +481,6 @@ h1{font-family:var(--font-display);font-weight:400;font-size:clamp(2rem,3.4vw,3r
 .loop-marker.marker-a{background:var(--teal);box-shadow:0 0 0 1px var(--surface)}
 .loop-marker.marker-b{background:var(--slider-fill);box-shadow:0 0 0 1px var(--surface)}
 .countin-tag{background:var(--accent-soft);color:var(--accent-text)}
+
+.export-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.export-row .tool-label{font-size:.58rem}
