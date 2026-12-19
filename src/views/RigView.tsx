@@ -18,7 +18,20 @@ import {
   type RigNode,
 } from '../lib/rig';
 import { loadAudioPrefs, storeAudioPrefs } from '../lib/audioPrefs';
-import type { AudioDevices, EngineInfo, Levels, LoadedExtra, TunerStatus } from '../types';
+import PresetsModal from '../components/PresetsModal';
+import {
+  allPresetOptions,
+  assignPresetToSong,
+  findAnyPreset,
+  loadUserPresets,
+  makeUserPreset,
+  nodesFromAnyPreset,
+  presetForSong,
+  storeUserPresets,
+  themeForAnyPreset,
+  type UserRigPreset,
+} from '../lib/rig';
+import type { AudioDevices, EngineInfo, Levels, LoadedExtra, Song, TunerStatus } from '../types';
 
 const BAR_COUNT = 22;
 const EMPTY_TUNER: TunerStatus = {
@@ -45,12 +58,26 @@ function Meter({ value, label }: { value: number; label: string }) {
   );
 }
 
-export default function RigView({ onNotify }: { onNotify: (message: string) => void }) {
+export default function RigView({
+  onNotify,
+  currentSong = null,
+}: {
+  onNotify: (message: string) => void;
+  currentSong?: Song | null;
+}) {
   const initialRig = useMemo(() => loadStoredRig(), []);
   const initialPrefs = useMemo(() => loadAudioPrefs(), []);
+  const initialUserPresets = useMemo(() => loadUserPresets(), []);
   const [presetName, setPresetName] = useState(initialRig.presetName);
   const [nodes, setNodes] = useState<RigNode[]>(initialRig.nodes);
   const [theme, setTheme] = useState<PedalThemeId>(initialRig.theme);
+  const [userPresets, setUserPresets] = useState<UserRigPreset[]>(initialUserPresets);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [assignedName, setAssignedName] = useState<string | null>(() =>
+    currentSong ? presetForSong(currentSong.id) : null,
+  );
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; pos: 'before' | 'after' } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(initialRig.nodes[0]?.id ?? null);
   const allowedTypes = useMemo(() => effectsForTheme(theme), [theme]);
   const [addType, setAddType] = useState<EffectType>(() => {
@@ -75,6 +102,11 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   const modelInputRef = useRef<HTMLInputElement>(null);
 
   const selected = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
+  const presetOptions = useMemo(() => allPresetOptions(userPresets), [userPresets]);
+
+  useEffect(() => {
+    setAssignedName(currentSong ? presetForSong(currentSong.id) : null);
+  }, [currentSong]);
 
   /* Persistencia y sincronización inicial con el backend */
   useEffect(() => {
@@ -172,13 +204,74 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
   }
 
   function applyPreset(name: string) {
-    const next = nodesFromPreset(name);
+    const next = nodesFromAnyPreset(name, userPresets);
     setSelectedId(next[0]?.id ?? null);
     setNodes(next);
     setPresetName(name);
-    const presetTheme = themeForPreset(name);
+    const presetTheme = themeForAnyPreset(name, userPresets);
     if (presetTheme) setTheme(presetTheme);
     api.setFxChain(toFxSpecs(next)).catch((err) => setError(`No se pudo aplicar el preset: ${String(err)}`));
+  }
+
+  function saveCurrentAsPreset(name: string) {
+    const preset = makeUserPreset(name, nodes, theme);
+    const next = [...userPresets, preset];
+    setUserPresets(next);
+    storeUserPresets(next);
+    setPresetName(name);
+    onNotify(`Preset «${name}» guardado.`);
+  }
+
+  function renameUserPreset(oldName: string, newName: string) {
+    const next = userPresets.map((p) => (p.name === oldName ? { ...p, name: newName } : p));
+    setUserPresets(next);
+    storeUserPresets(next);
+    if (presetName === oldName) setPresetName(newName);
+    onNotify(`Preset renombrado a «${newName}».`);
+  }
+
+  function duplicatePreset(sourceName: string, newName: string) {
+    const source = findAnyPreset(sourceName, userPresets);
+    if (!source) return;
+    const sourceNodes = nodesFromAnyPreset(sourceName, userPresets);
+    const sourceTheme = source.theme ?? theme;
+    const copy = makeUserPreset(newName, sourceNodes, sourceTheme);
+    const next = [...userPresets, copy];
+    setUserPresets(next);
+    storeUserPresets(next);
+    onNotify(`Preset duplicado como «${newName}».`);
+  }
+
+  function deleteUserPreset(name: string) {
+    const next = userPresets.filter((p) => p.name !== name);
+    setUserPresets(next);
+    storeUserPresets(next);
+    if (presetName === name) setPresetName('Personalizado');
+    onNotify(`Preset «${name}» eliminado.`);
+  }
+
+  function toggleSongAssignment() {
+    if (!currentSong) return;
+    if (assignedName) {
+      assignPresetToSong(currentSong.id, null);
+      setAssignedName(null);
+      onNotify(`Rig desasignado de «${currentSong.title}».`);
+    } else if (presetName !== 'Personalizado') {
+      assignPresetToSong(currentSong.id, presetName);
+      setAssignedName(presetName);
+      onNotify(`Rig «${presetName}» asignado a «${currentSong.title}».`);
+    }
+  }
+
+  function reorderByDrop(draggedId: string, targetId: string, pos: 'before' | 'after') {
+    if (draggedId === targetId) return;
+    const dragged = nodes.find((n) => n.id === draggedId);
+    if (!dragged) return;
+    const rest = nodes.filter((n) => n.id !== draggedId);
+    let targetIdx = rest.findIndex((n) => n.id === targetId);
+    if (targetIdx < 0) return;
+    if (pos === 'after') targetIdx += 1;
+    applyNodes([...rest.slice(0, targetIdx), dragged, ...rest.slice(targetIdx)]);
   }
 
   function addEffect() {
@@ -399,10 +492,18 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
                 {PEDAL_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
               <label className="tool-label" htmlFor="rig-preset">Preset</label>
-              <select id="rig-preset" className="select select-sm" value={RIG_PRESETS.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
-                {!RIG_PRESETS.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
-                {RIG_PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+              <select id="rig-preset" className="select select-sm" value={presetOptions.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
+                {!presetOptions.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
+                <optgroup label="Fábrica">
+                  {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                </optgroup>
+                {presetOptions.some((p) => !p.factory) && (
+                  <optgroup label="Mis presets">
+                    {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                  </optgroup>
+                )}
               </select>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPresetsOpen(true)}>Presets…</button>
               <label className="tool-label" htmlFor="rig-add">Añadir</label>
               <select id="rig-add" className="select select-sm" value={addType} onChange={(e) => setAddType(e.target.value as EffectType)}>
                 {allowedTypes.map((t) => <option key={t} value={t}>{EFFECT_DEFS[t].name}</option>)}
@@ -410,6 +511,33 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
               <button type="button" className="btn btn-primary btn-sm" onClick={addEffect}>+ Añadir</button>
             </div>
           </div>
+
+          {currentSong && (
+            <div className="assign-bar" aria-label="Asignación de rig a la canción">
+              <span className="hint">
+                Canción actual: <strong>{currentSong.title}</strong>
+              </span>
+              {assignedName ? (
+                <>
+                  <span className="chip chip-ok">Rig asignado: {assignedName}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={toggleSongAssignment}>Quitar asignación</button>
+                </>
+              ) : (
+                <>
+                  <span className="chip">Sin rig asignado</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={presetName === 'Personalizado'}
+                    title={presetName === 'Personalizado' ? 'Guarda el rig como preset para poder asignarlo' : `Asignar «${presetName}» a esta canción`}
+                    onClick={toggleSongAssignment}
+                  >
+                    Asignar preset actual
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           <div className="chain-scroll">
             <div className="chain-end" aria-hidden="true"><strong>IN</strong><small>Entrada</small></div>
@@ -421,7 +549,32 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
                   const def = EFFECT_DEFS[node.type];
                   const isSel = selected?.id === node.id;
                   return (
-                    <li key={node.id} className={`pedal ${node.enabled ? '' : 'is-bypassed'} ${isSel ? 'is-selected' : ''}`} data-type={node.type} style={{ ['--pc' as string]: def.color }}>
+                    <li
+                      key={node.id}
+                      className={`pedal ${node.enabled ? '' : 'is-bypassed'} ${isSel ? 'is-selected' : ''} ${dragId === node.id ? 'is-dragging' : ''} ${dropTarget?.id === node.id ? `drop-${dropTarget.pos}` : ''}`}
+                      data-type={node.type}
+                      style={{ ['--pc' as string]: def.color }}
+                      onDragOver={(e) => {
+                        if (!dragId || dragId === node.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos = e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+                        if (dropTarget?.id !== node.id || dropTarget.pos !== pos) setDropTarget({ id: node.id, pos });
+                      }}
+                      onDragLeave={() => {
+                        if (dropTarget?.id === node.id) setDropTarget(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragId && dragId !== node.id) {
+                          const pos = dropTarget?.id === node.id ? dropTarget.pos : 'after';
+                          reorderByDrop(dragId, node.id, pos);
+                        }
+                        setDragId(null);
+                        setDropTarget(null);
+                      }}
+                    >
                       <div className="pedal-head">
                         <span className="pedal-cat">{def.category}</span>
                         <label className="switch" title={node.enabled ? 'Activo' : 'En bypass'}>
@@ -436,6 +589,23 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
                       </p>
                       <span className="pedal-status">{node.enabled ? (fxModels[node.id] ? 'Modelo cargado' : '') : 'En bypass'}</span>
                       <div className="pedal-move">
+                        <span
+                          className="pedal-grip"
+                          draggable
+                          title="Arrastrar para reordenar"
+                          aria-hidden="true"
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('text/plain', node.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            setDragId(node.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragId(null);
+                            setDropTarget(null);
+                          }}
+                        >
+                          ⠿
+                        </span>
                         <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} aria-label={`Mover ${def.name} a la izquierda`} onClick={() => moveEffect(node.id, -1)}>←</button>
                         <span className="move-pos">{i + 1}/{nodes.length}</span>
                         <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === nodes.length - 1} aria-label={`Mover ${def.name} a la derecha`} onClick={() => moveEffect(node.id, 1)}>→</button>
@@ -541,6 +711,21 @@ export default function RigView({ onNotify }: { onNotify: (message: string) => v
           )}
         </aside>
       </div>
+
+      {presetsOpen && (
+        <PresetsModal
+          userPresets={userPresets}
+          currentPreset={presetName}
+          currentTheme={theme}
+          currentNodes={nodes}
+          onApply={applyPreset}
+          onSaveCurrent={saveCurrentAsPreset}
+          onRename={renameUserPreset}
+          onDuplicate={duplicatePreset}
+          onDelete={deleteUserPreset}
+          onClose={() => setPresetsOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -128,7 +128,7 @@ export default function App() {
             </div>
           )
         )}
-        {view === 'guitarra' && <RigView onNotify={notify} />}
+        {view === 'guitarra' && <RigView onNotify={notify} currentSong={currentSong} />}
         {view === 'ajustes' && <SettingsView onNotify={notify} />}
       </main>
 

@@ -273,6 +273,168 @@ export function themeForPreset(name: string): PedalThemeId | null {
   return RIG_PRESETS.find((p) => p.name === name)?.theme ?? null;
 }
 
+/* ------------------------- Presets de usuario y asignación ------------------------- */
+
+export interface UserRigPreset {
+  name: string;
+  theme: PedalThemeId;
+  nodes: { type: EffectType; enabled?: boolean; params?: Record<string, number> }[];
+}
+
+export interface PresetOption {
+  name: string;
+  theme?: PedalThemeId;
+  factory: boolean;
+  nodeCount: number;
+}
+
+const USER_PRESETS_KEY = 'mgh.presets.v1';
+const SONG_RIG_KEY = 'mgh.songRig.v1';
+
+function validPresetNode(n: any): boolean {
+  return (
+    n &&
+    typeof n === 'object' &&
+    typeof n.type === 'string' &&
+    n.type in EFFECT_DEFS &&
+    (n.params === undefined || (typeof n.params === 'object' && n.params !== null))
+  );
+}
+
+export function loadUserPresets(): UserRigPreset[] {
+  try {
+    const raw = window.localStorage.getItem(USER_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as UserRigPreset[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (p) =>
+          p &&
+          typeof p.name === 'string' &&
+          p.name.trim().length > 0 &&
+          !RIG_PRESETS.some((f) => f.name === p.name) &&
+          Array.isArray(p.nodes) &&
+          p.nodes.every(validPresetNode),
+      )
+      .map((p) => ({
+        name: p.name,
+        theme: isPedalTheme(p.theme) ? p.theme : 'grunge',
+        nodes: p.nodes.map((n) => ({
+          type: n.type,
+          enabled: n.enabled !== false,
+          params: n.params ? { ...defaultParams(n.type), ...n.params } : defaultParams(n.type),
+        })),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function storeUserPresets(presets: UserRigPreset[]): void {
+  try {
+    window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(presets));
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
+export function makeUserPreset(name: string, nodes: RigNode[], theme: PedalThemeId): UserRigPreset {
+  return {
+    name,
+    theme,
+    nodes: nodes.map((n) => ({
+      type: n.type,
+      enabled: n.enabled,
+      params: { ...n.params },
+    })),
+  };
+}
+
+export function validatePresetName(
+  rawName: string,
+  userPresets: UserRigPreset[],
+  options?: { allowExisting?: string },
+): { ok: true; name: string } | { ok: false; error: string } {
+  const name = rawName.trim().replace(/\s+/g, ' ');
+  if (!name) return { ok: false, error: 'Escribe un nombre para el preset.' };
+  if (name.length > 48) return { ok: false, error: 'El nombre es demasiado largo (máximo 48).' };
+  const lower = name.toLowerCase();
+  if (RIG_PRESETS.some((p) => p.name.toLowerCase() === lower)) {
+    return { ok: false, error: 'Ese nombre es de un preset de fábrica; elige otro.' };
+  }
+  if (
+    userPresets.some(
+      (p) => p.name.toLowerCase() === lower && p.name.toLowerCase() !== options?.allowExisting?.toLowerCase(),
+    )
+  ) {
+    return { ok: false, error: 'Ya existe un preset con ese nombre.' };
+  }
+  return { ok: true, name };
+}
+
+export function allPresetOptions(userPresets: UserRigPreset[]): PresetOption[] {
+  return [
+    ...RIG_PRESETS.map((p) => ({
+      name: p.name,
+      theme: p.theme,
+      factory: true,
+      nodeCount: p.nodes.length,
+    })),
+    ...userPresets.map((p) => ({
+      name: p.name,
+      theme: p.theme,
+      factory: false,
+      nodeCount: p.nodes.length,
+    })),
+  ];
+}
+
+export function findAnyPreset(name: string, userPresets: UserRigPreset[]): PresetOption & { nodes: any[] } | null {
+  const factory = RIG_PRESETS.find((p) => p.name === name);
+  if (factory) return { name: factory.name, theme: factory.theme, factory: true, nodeCount: factory.nodes.length, nodes: factory.nodes };
+  const user = userPresets.find((p) => p.name === name);
+  if (user) return { name: user.name, theme: user.theme, factory: false, nodeCount: user.nodes.length, nodes: user.nodes };
+  return null;
+}
+
+export function nodesFromAnyPreset(name: string, userPresets: UserRigPreset[]): RigNode[] {
+  const found = findAnyPreset(name, userPresets);
+  if (!found) return nodesFromPreset(name);
+  return found.nodes.map((n: any) => {
+    const node = makeNode(n.type, n.params);
+    if (n.enabled === false) node.enabled = false;
+    return node;
+  });
+}
+
+export function themeForAnyPreset(name: string, userPresets: UserRigPreset[]): PedalThemeId | null {
+  return findAnyPreset(name, userPresets)?.theme ?? null;
+}
+
+export function presetForSong(songId: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(SONG_RIG_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return map && typeof map[songId] === 'string' ? map[songId] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function assignPresetToSong(songId: string, presetName: string | null): void {
+  try {
+    const raw = window.localStorage.getItem(SONG_RIG_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    if (presetName) map[songId] = presetName;
+    else delete map[songId];
+    window.localStorage.setItem(SONG_RIG_KEY, JSON.stringify(map));
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
 export function effectsForTheme(theme: PedalThemeId): EffectType[] {
   return EFFECT_TYPES.filter((t) => {
     const def = EFFECT_DEFS[t];

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api';
 import { initials, instrumentLabel, normalizeInstrument } from '../lib/format';
 import { parseTabMetadata } from '../lib/alpha';
+import { findAnyPreset, loadUserPresets, presetForSong } from '../lib/rig';
 import type { Song } from '../types';
 
 interface Props {
@@ -110,6 +111,12 @@ export default function LibraryView({ songs, loading, error, onRefresh, onPracti
                   ) : (
                     <span className="chip">Solo tab</span>
                   )}
+                  {(() => {
+                    const assigned = presetForSong(song.id);
+                    return assigned && findAnyPreset(assigned, loadUserPresets()) ? (
+                      <span className="chip chip-rig">Rig: {assigned}</span>
+                    ) : null;
+                  })()}
                 </div>
                 <div className="song-actions">
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => onPractice(song)}>Practicar</button>

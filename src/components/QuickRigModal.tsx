@@ -3,12 +3,13 @@ import { api } from '../api';
 import {
   EFFECT_DEFS,
   PEDAL_THEMES,
-  RIG_PRESETS,
+  allPresetOptions,
   formatParam,
   loadStoredRig,
-  nodesFromPreset,
+  loadUserPresets,
+  nodesFromAnyPreset,
   storeRig,
-  themeForPreset,
+  themeForAnyPreset,
   toFxSpecs,
   type PedalThemeId,
   type RigNode,
@@ -24,6 +25,8 @@ interface Props {
  *  Comparte el rig con la vista Guitarra a través de localStorage (`mgh.rig.v1`). */
 export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   const initial = useMemo(() => loadStoredRig(), []);
+  const userPresets = useMemo(() => loadUserPresets(), []);
+  const presetOptions = useMemo(() => allPresetOptions(userPresets), [userPresets]);
   const [presetName, setPresetName] = useState(initial.presetName);
   const [theme, setTheme] = useState<PedalThemeId>(initial.theme);
   const [nodes, setNodes] = useState<RigNode[]>(initial.nodes);
@@ -49,11 +52,11 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
   }, []);
 
   function applyPreset(name: string) {
-    const next = nodesFromPreset(name);
+    const next = nodesFromAnyPreset(name, userPresets);
     setNodes(next);
     setPresetName(name);
     setSelectedId(next[0]?.id ?? null);
-    const t = themeForPreset(name);
+    const t = themeForAnyPreset(name, userPresets);
     if (t) setTheme(t);
     api.setFxChain(toFxSpecs(next)).catch((err) => onNotify(`No se pudo aplicar el preset: ${String(err)}`));
   }
@@ -92,9 +95,16 @@ export default function QuickRigModal({ onClose, onOpenRig, onNotify }: Props) {
         <div className="quick-rig-tools">
           <label className="field field-inline">
             <span className="tool-label">Preset</span>
-            <select className="select select-sm" value={RIG_PRESETS.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
-              {!RIG_PRESETS.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
-              {RIG_PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+            <select className="select select-sm" value={presetOptions.some((p) => p.name === presetName) ? presetName : ''} onChange={(e) => applyPreset(e.target.value)}>
+              {!presetOptions.some((p) => p.name === presetName) && <option value="">Personalizado</option>}
+              <optgroup label="Fábrica">
+                {presetOptions.filter((p) => p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+              </optgroup>
+              {presetOptions.some((p) => !p.factory) && (
+                <optgroup label="Mis presets">
+                  {presetOptions.filter((p) => !p.factory).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                </optgroup>
+              )}
             </select>
           </label>
           <label className="field field-inline">

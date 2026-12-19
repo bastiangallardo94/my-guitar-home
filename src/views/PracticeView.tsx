@@ -4,7 +4,16 @@ import { api } from '../api';
 import { createSettings, scoreTracks, type PlaybackSource } from '../lib/alpha';
 import { formatMs, instrumentLabel } from '../lib/format';
 import { loadAudioPrefs } from '../lib/audioPrefs';
-import { loadStoredRig, toFxSpecs } from '../lib/rig';
+import {
+  findAnyPreset,
+  loadStoredRig,
+  loadUserPresets,
+  nodesFromAnyPreset,
+  presetForSong,
+  storeRig,
+  themeForAnyPreset,
+  toFxSpecs,
+} from '../lib/rig';
 import QuickRigModal from '../components/QuickRigModal';
 import {
   STEM_MODELS,
@@ -146,6 +155,20 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     } catch {
       /* se reintentará con el polling o la próxima acción */
     }
+  }, [song.id]);
+
+  /* Si la canción tiene un rig asignado, se aplica al abrir la práctica */
+  useEffect(() => {
+    const assigned = presetForSong(song.id);
+    if (!assigned) return;
+    const users = loadUserPresets();
+    if (!findAnyPreset(assigned, users)) return;
+    const stored = loadStoredRig();
+    if (stored.presetName === assigned) return;
+    const nextNodes = nodesFromAnyPreset(assigned, users);
+    const nextTheme = themeForAnyPreset(assigned, users) ?? stored.theme;
+    storeRig({ presetName: assigned, nodes: nextNodes, theme: nextTheme });
+    void api.setFxChain(toFxSpecs(nextNodes)).catch(() => undefined);
   }, [song.id]);
 
   /* Carga inicial de audio y estado de stems al cambiar de canción */
