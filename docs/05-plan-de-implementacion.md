@@ -1,6 +1,8 @@
 # 05 · Plan de implementación, pruebas y riesgos
 
 > Estrategia: **primero los riesgos** (spikes de audio y renderizado), luego **rebanadas verticales finas** que terminen en una app usable de principio a fin. Las estimaciones son orientativas para una persona dedicada a tiempo completo; en tiempo parcial se multiplican por 2–3.
+>
+> **Entorno principal de pruebas:** Linux (PipeWire/ALSA, posible JACK) + interfaz **Focusrite Scarlett 2i2** a 48 kHz. CI y builds cubren Linux, macOS y Windows; las pruebas de audio de macOS/Windows se apoyan en hardware prestado o betatesters.
 
 ## 1. Resumen de fases
 
@@ -68,6 +70,7 @@ Pedalboard completo (Fase 2), NAM/IR, presets, afinador, bucles A–B, estadíst
 - **Presets:** fábrica (Clean, Crunch, Lead, Ambient), guardar/renombrar/duplicar, asignación a canciones, persistencia JSON.
 - **Afinador:** detección de tono (YIN/autocorrelación) en el motor, nota + cents, visible en Guitarra (y opcionalmente en Práctica).
 - **Integración con Práctica:** selector rápido de preset, medición de latencia total, aviso de CPU alta.
+- **Temas de pedales v1:** sistema declarativo `theme.json` + tokens CSS + arte SVG + presets con tema; 2 temas pulidos sobre DSP real (**Grunge 91** con efecto Fuzz y preset Garaje 91; **8-bit** con Bitcrusher y preset Arcade 8-bit); validación (`themegen validate`) y Theme Lab; reordenar con arrastre desde agarradera + flechas. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 
 **Aceptación:** cadena de 7 efectos a 48 kHz/128 con CPU estable (< 25 % de un núcleo en un equipo de referencia), cambios de parámetros sin clics ni cortes, reordenar efectos en caliente sin glitches, presets persisten entre sesiones, accesible por teclado.
 

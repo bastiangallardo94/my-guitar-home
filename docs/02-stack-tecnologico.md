@@ -34,6 +34,8 @@
 | Conversión de audio → WAV de trabajo | `symphonia` + `hound` (WAV) | — | MIT | — |
 | Stem Worker (MVP) | **Python 3.12 + PyTorch / ONNX Runtime** (pipeline tipo `audio-separator`) | — | PSF / BSD / MIT | Solución nativa C++ ggml (`stems.cpp`/`demucs.cpp`, MIT) en fase posterior |
 | Empaquetado UI | Vite + TypeScript; CSS Modules/tokens propios | — | — | Tailwind (opcional; el prototipo usa CSS propio) |
+| Tipografías (UI y temas) | **Anton, Inter, Fraunces, JetBrains Mono, Silkscreen** | — | SIL Open Font License | Solo fuentes locales empaquetadas; sin CDN en runtime |
+| Temas de pedales | Paquetes declarativos `theme.json` + CSS variables + SVG + presets | — | Propia (CC BY 4.0 o GPLv3) | Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md) |
 | Pruebas UI | Vitest + Testing Library + Playwright | — | MIT | — |
 | CI/CD | GitHub Actions + `tauri-action`; updater de Tauri | — | — | — |
 
@@ -48,6 +50,8 @@
 | **Linux** | ALSA y JACK (PipeWire lo expone vía ambos) | Probar en PipeWire y JACK; documentar permisos de audio en tiempo real/`rtkit` |
 
 La app detecta y permite elegir dispositivo de salida, dispositivo de entrada, canal, frecuencia de muestreo y tamaño de buffer (64–1024 muestras). El host se selecciona automáticamente según el SO, con opción avanzada.
+
+**Entorno objetivo inicial (decidido):** desarrollo y pruebas principales en **Linux** (PipeWire vía ALSA/JACK) con una interfaz **Focusrite Scarlett 2i2** (entrada USB clase compliant, 2 in / 2 out) a 48 kHz. En la Scarlett conviene decidir entre el monitoreo directo del hardware (latencia cero para escucharte, pero sin efectos) y el monitoreo por software del motor (con efectos, compensando latencia). El CI y los builds cubren igualmente macOS y Windows; las pruebas de audio en esos SO se hacen con hardware prestado o reportes de beta.
 
 ## 4. Estructura propuesta del repositorio
 
@@ -102,14 +106,14 @@ my-guitar-home/
 | **Sonidos de ejemplo / fixtures** | Deben ser propios, generados o de dominio público | No incluir tabs o audios con derechos de autor en el repo |
 | **API de Songsterr** | Términos de servicio + `ai.txt` (actualizado 2026-12-17) | Solo búsqueda y enlace; sin scraping de tabs crudos ni automatización de funciones Plus |
 
-### Licencia del proyecto: decisión abierta
+### Licencia del proyecto: recomendación
 
 | Opción | Consecuencia |
 | --- | --- |
-| **GPL-3.0-or-later** (recomendada si el proyecto será abierto y gratuito) | Permite usar ASIO legalmente vía su licencia GPLv3, encaja con alphaTab MPL-2.0 y con el espíritu del proyecto. Cualquier distribución derivada debe seguir siendo GPLv3 |
+| **GPL-3.0-or-later** (recomendada) | Permite usar ASIO legalmente vía su licencia GPLv3, encaja con alphaTab MPL-2.0 y con el espíritu del proyecto. Cualquier distribución derivada debe seguir siendo GPLv3. No impide uso personal, ni cobrar por copias/soporte, ni publicar el código |
 | **MIT / Apache-2.0** | Más permisiva, pero ASIO requeriría una licencia propietaria de Steinberg o quedarse solo con WASAPI; alphaTab sigue siendo MPL-2.0 (compatible) |
 
-> La licencia no cambia la arquitectura; sí condiciona si el instalador de Windows puede habilitar ASIO. Hay que decidirla antes del primer release público. (No es asesoría legal.)
+> Explicación sin jerga y preguntas frecuentes: [`08-licencias-en-simple.md`](08-licencias-en-simple.md). Decisión final pendiente de confirmación del autor; se recomienda GPLv3 antes del primer release público. (No es asesoría legal.)
 
 ## 7. Dependencias que se validan en la Fase 0 (spikes)
 

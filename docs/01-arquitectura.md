@@ -187,6 +187,7 @@ Metrónomo         ──▶  │  generador de clic ─────────
 - **Amplificador y gabinete**: modelos **Neural Amp Modeler (NAM)** cargados con una implementación pura Rust (p. ej. `nam-rs` / `NeuralAmpModeler-rs`), y **cabinet IR** por convolución particionada FFT. Los modelos `.nam` y los IR son archivos del usuario/descargables con su licencia.
 - **Cadena en serie** en el MVP (entrada → efectos en orden → salida), con bypass por efecto, orden editable y parámetros en tiempo real. Ruteo paralelo/escenas queda para después.
 - **Presets** en JSON portable; un preset puede asignarse a una canción, y la UI de práctica puede mostrar y cambiar el preset activo.
+- **Temas de pedales**: la cadena se viste con paquetes declarativos (tokens visuales + arte SVG + efectos firma + presets temáticos) que no ejecutan código. Cambiar de tema cambia la piel y el catálogo de efectos firma disponibles, sin alterar la cadena ni los parámetros del usuario. Ejemplos: *Grunge 91* (Fuzz + preset Garaje 91), *8-bit* (Bitcrusher + preset Arcade 8-bit), *Bleach*. Especificación completa en [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 - **Fase posterior**: hosting de plugins de terceros (VST3/CLAP; AU en macOS) mediante crates nativos de Rust (p. ej. `vst3-host`/`nexus`), fuera del alcance inicial.
 
 ### 4.5 Stem Worker (sidecar)
@@ -353,6 +354,14 @@ Stems sin guitarra (o MIDI) ─────────────────�
 | D-05 | Modelos de separación descargados bajo demanda con licencia visible | Aceptada |
 | D-06 | Catálogo Songsterr solo para búsqueda y enlace; práctica con tab importada/local | Aceptada |
 | D-07 | Efectos propios en Rust (`dsp`); NAM + IR para amp/cab; plugins de terceros en Fase 4 | Aceptada |
-| D-08 | Licencia del proyecto y política ASIO | **Abierta** (ver `02-stack-tecnologico.md`) |
+| D-08 | Licencia del proyecto y política ASIO | **Recomendada GPL-3.0-or-later**; decisión final pendiente (ver `08-licencias-en-simple.md`) |
+| D-09 | Temas de pedales declarativos (piel visual + efectos firma + presets), sin código ejecutable | Aceptada (ver `07-temas-de-pedales.md`) |
+| D-10 | Entorno principal de pruebas: Linux + PipeWire/ALSA + Focusrite Scarlett 2i2; CI multiplataforma | Aceptada |
+
+### Entorno objetivo de desarrollo
+
+- **SO principal:** Linux. Motor de audio sobre PipeWire (ALSA/JACK), con Plan B de host nativo si aparece fricción con la Scarlett.
+- **Interfaz:** Focusrite Scarlett 2i2 (USB). Pruebas de latencia y *hot-plug* con buffer 64–256 a 48 kHz; monitoreo directo vs. monitoreo por software con efectos.
+- **macOS y Windows:** compilación y pruebas de humo en CI desde la Fase 0; pruebas de audio con hardware prestado o betatesters.
 
 Los detalles de stack, UI, datos y plan están en los documentos siguientes.

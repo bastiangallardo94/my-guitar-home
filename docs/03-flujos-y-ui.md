@@ -1,6 +1,6 @@
 # 03 · Flujos, pantallas y sistema de diseño
 
-> El prototipo visual e interactivo de esta especificación está en [`design/prototipo.html`](../design/prototipo.html). Es un mockup de alta fidelidad, sin dependencias externas ni backend: los datos son de ejemplo y el audio no suena.
+> El prototipo visual e interactivo de esta especificación está en [`design/prototipo.html`](../design/prototipo.html) y publicado online en <https://bastiangallardo94.github.io/my-guitar-home/>. Es un mockup de alta fidelidad, sin dependencias externas ni backend: los datos son de ejemplo y el audio no suena.
 
 ## 1. Principios de experiencia
 
@@ -28,35 +28,42 @@ My Guitar Home
 
 ## 3. Sistema de diseño
 
-### Paleta (tokens)
+### Paleta «Grunge 91» (tokens)
+
+Inspirada en el **grunge de Seattle** de finales de los 80 y los 90: papel envejecido, tinta negra, amarillo de calcomanía, azul piscina, naranja óxido y verde flannel. El modo oscuro invierte el papel por tinta y usa el amarillo también para sellos y pestañas activas.
 
 | Token | Claro | Oscuro | Uso |
 | --- | --- | --- | --- |
-| `--bg` | `#f5f1ea` | `#12100d` | Fondo de la app |
-| `--surface` | `#fffdf8` | `#1b1713` | Tarjetas y paneles |
-| `--surface-2` | `#efe9df` | `#241f19` | Controles, pistas, hover suave |
-| `--border` | `#e0d8cb` | `#352e26` | Bordes de 1 px |
-| `--text` | `#221c16` | `#f3ede3` | Texto principal |
-| `--text-2` | `#5f564b` | `#b9ad9f` | Texto secundario (contraste AA) |
-| `--accent-solid` / `--accent-ink` | `#c2410c` / `#ffffff` | `#fb923c` / `#211208` | Botón primario, foco de acción, play |
-| `--accent-soft` / `--accent-text` | `#fbe8da` / `#9a3412` | `#3a2415` / `#fdba74` | Selección, chips, cursor del tab |
-| `--teal-solid` / `--teal-soft` / `--teal-text` | `#0f766e` / `#dff3ee` / `#0b5e58` | `#2dd4bf` / `#12312d` / `#5eead4` | Señal de audio, stems listos, éxito |
-| `--amber-soft` / `--amber-text` | `#fdf0d5` / `#92400e` | `#3a2a12` / `#fcd34d` | Advertencias, estados pendientes |
-| `--danger-solid` / `--danger-soft` / `--danger-text` | `#b91c1c` / `#fbe5e2` / `#991b1b` | `#dc2626` / `#3b1d1b` / `#fca5a5` | Borrar, errores |
-| `--focus` | `#2563eb` | `#93c5fd` | Anillo de foco (`:focus-visible`, 3 px, offset 2 px) |
+| `--bg` | `#efe8da` | `#121110` | Fondo con textura sutil de papel (ruido SVG) |
+| `--surface` | `#faf6ec` | `#1b1917` | Tarjetas y paneles |
+| `--surface-2` | `#e9e1d1` | `#25211d` | Controles, pistas, hover suave |
+| `--border` / `--border-strong` | `#d3c8b5` / `#2a2520` | `#38322b` / `#6e6355` | Bordes suaves / contornos de tinta |
+| `--text` / `--text-2` / `--text-3` | `#171411` / `#554d43` / `#776c5e` | `#f3ecdd` / `#c9beaf` / `#a19586` | Texto principal, secundario y ayudas (AA) |
+| `--accent-solid` / `--accent-ink` | `#f2c230` / `#171411` | `#f2c230` / `#171411` | Botón primario, pestañas activas, cursor del tab |
+| `--accent-soft` / `--accent-text` | `#f8e6ab` / `#6b4900` | `#3a2f12` / `#f6ce4a` | Selecciones suaves, chips |
+| `--teal-solid` / `--teal-soft` / `--teal-text` | `#3e6f62` / `#d9e8e1` / `#284f44` | `#7fb7a6` / `#142f29` / `#a6dacb` | Señal de audio, stems listos, éxito |
+| `--blue-solid` / `--blue-soft` / `--blue-text` | `#2f7fa6` / `#d6eaf3` / `#1b5574` | `#5fb0d4` / `#15303f` / `#9ad4ee` | Avisos informativos y foco del buscador |
+| `--slider-fill` | `#c9511f` | `#f2c230` | Relleno de sliders, progreso y barras (naranja en claro por contraste; amarillo en oscuro) |
+| `--danger-solid` / `--danger-soft` / `--danger-text` | `#b02a20` / `#f5dbd5` / `#8c1d15` | `#d9433a` / `#3b1f1b` / `#f6a9a2` | Borrar, errores |
+| `--focus` | `#1d6a91` | `#7cc6e8` | Anillo de foco (`:focus-visible`, 3 px, offset 2 px) |
+| `--hard-shadow` / `--pedal-ink` / `--stamp-bg` / `--stamp-ink` | `#1d1a16` / `#1d1a16` / `#171411` / `#f7f1e3` | `#000` / `#e6dbc7` / `#f2c230` / `#171411` | Sombras duras, contornos de pedal, sellos y toasts |
 
 ### Tipografía y forma
 
-- **Inter** (variable): interfaz, textos y controles.
-- **Fraunces** (variable): títulos de pantalla, títulos de canción y cifras editoriales; aporta carácter sin ensuciar la UI.
-- **JetBrains Mono** (variable): números de tablatura, tiempos del transporte, badges y valores numéricos.
-- Radios: 10 px (controles), 16 px (tarjetas), 24 px (tarjetas destacadas / diálogos). Sombras suaves de dos capas. Espaciado base de 4 px.
+- **Anton** (display, un solo peso): titulares en mayúsculas, encabezados de tarjeta, nombres de pedal en Grunge, cifras grandes.
+- **Fraunces** (serif editorial): títulos de canciones y resultados del buscador.
+- **Inter** (variable): interfaz, textos, controles y descripciones.
+- **JetBrains Mono** (variable): etiquetas de sección, números de tablatura, tiempos, chips de formato y valores de parámetros.
+- **Silkscreen** (pixel, solo dentro de los pedales con tema 8-bit): nombres, etiquetas y valores.
+- Radios de 9–16 px; contornos de tinta de 1,5–2 px y **sombras duras** desplazadas (2–4 px) en botones, chips activos, estadísticas y pedales. Texturas: grano de papel en el fondo, trama de semitonos en las portadas, rayado en pedales en bypass, scanlines y pixel art en 8-bit, fotocopia en Bleach. El resto se mantiene limpio y legible.
 - Tema claro y oscuro con el mismo sistema de tokens; por defecto sigue al sistema operativo y se puede forzar en `Ajustes → Apariencia` o con el botón de la barra lateral.
 - Iconografía: SVG en línea, trazo 1,8 px, 24×24; decorativos con `aria-hidden="true"`.
 
 ### Componentes base
 
-`Button` (primario, secundario, fantasma, peligro; con icono opcional), `IconButton`, `SegmentedControl`, `Chip`, `Card`, `Field`/`Select`, `Range` (input nativo estilizado con relleno y foco visible), `Switch` (checkbox nativo con `role="switch"`), `Dialog` (nativo, `form method="dialog"`), `Toast`, `Meter` (medidor de nivel), `Knob` (solo lectura en tarjetas de pedal), `SongCover` (portada generada con iniciales y gradiente), `Tabs`.
+`Button` (primario amarillo, secundario, fantasma, peligro; todos con foco visible), `IconButton`, `SegmentedControl`, `Chip`, `Sello/Eyebrow` (etiqueta tipo estampilla ligeramente rotada), `Card`, `Field`/`Select`, `Range` (input nativo estilizado con relleno y foco visible), `Switch` (checkbox nativo con `role="switch"`), `Dialog` (nativo, `form method="dialog"`), `Toast`, `Meter`, `Knob`, `SongCover` (portada generada con iniciales, degradado y trama de semitonos), `Pedal` (tarjeta temática con agarradera de arrastre), `TrackTabs`.
+
+Los pedales tienen su propio sistema de temas (piel visual + pack funcional): ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 
 ## 4. Pantallas
 
@@ -148,15 +155,16 @@ My Guitar Home
 - **Cabecera:** `ESTUDIO` · "Tu guitarra"; acciones: select de preset, **Guardar preset** y **Añadir efecto** (primario).
 - **Tira de dispositivo:** Entrada (`Scarlett 2i2 USB · Canal 1`), Salida (`Auriculares`), Buffer (`128 muestras · 48 kHz`), Latencia (`6.8 ms ida y vuelta`), CPU (`12 %`); botón "Cambiar dispositivo" que lleva a Ajustes. Los valores de buffer/frecuencia/latencia se actualizan según Ajustes.
 - **Cadena (columna izquierda):** contenedor horizontal desplazable con bloques `IN` y `OUT` en los extremos y tarjetas de pedal entre ellos:
-  - Cabecera del pedal: categoría + switch accesible (`role="switch"`), nombre (botón que selecciona el pedal para el inspector, `aria-pressed`), descripción corta.
+  - **Selector de tema de pedales** en la cabecera de la tarjeta: `Grunge 91` (por defecto), `8-bit`, `Bleach`, con una línea de descripción que se actualiza. Cambiar de tema cambia la piel de la cadena, filtra el catálogo de efectos firma del tema y **no** toca la cadena actual del usuario. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
+  - Cabecera del pedal: categoría + switch accesible (`role="switch"`), nombre (botón que selecciona el pedal para el inspector, `aria-pressed`), descripción corta. En 8-bit, el texto pasa a tipografía pixel y el subtítulo se reemplaza por un sprite 8×8 por tipo de efecto.
   - Dos perillas de solo lectura con los dos primeros parámetros y su valor.
-  - Botones **mover a la izquierda / derecha** con nombres accesibles ("Mover Overdrive a la izquierda"); deshabilitados en los extremos. El movimiento reordena los nodos existentes del DOM (orden visual = orden de teclado = orden de audio) y anuncia la nueva posición.
-  - Pedal en bypass: atenuado con badge "En bypass". Seleccionado: borde de acento.
-  - Tarjeta final "+ Añadir efecto" que abre el diálogo de catálogo.
-- **Inspector (columna derecha):** nombre del efecto seleccionado, categoría y descripción; switch sincronizado; lista de parámetros con slider nativo, valor y unidad (se aplican en tiempo real); botones "Reiniciar valores" y "Quitar efecto". Sin selección: ayuda breve ("Elige un pedal para ajustar sus parámetros").
+  - **Reordenar de dos formas:** (1) arrastrando desde la **agarradera** `⠿` (esquina inferior izquierda) con indicador de inserción antes/después y auto-scroll cerca de los bordes; (2) con los botones **mover a la izquierda / derecha** con nombres accesibles ("Mover Overdrive a la izquierda"), deshabilitados en los extremos. Ambas mueven el nodo existente del DOM (orden visual = orden de teclado = orden de audio) y anuncian la nueva posición.
+  - Pedal en bypass: rayado + atenuado con texto "En bypass". Seleccionado: borde de acento y sombra dura.
+  - Tarjeta `IN`/`OUT` también se adapta al tema activo.
+- **Inspector (columna derecha):** nombre del efecto seleccionado, categoría y descripción; chip «Exclusivo de …» si es un efecto firma; switch sincronizado; lista de parámetros con slider nativo, valor y unidad (se aplican en tiempo real); botón "Quitar efecto" (y "Reiniciar valores" en la app real). Sin selección: ayuda breve ("Ajusta tu sonido").
 - **Afinador (debajo del inspector):** nota detectada (p. ej. `E2`), desviación en cents (`+3 ¢`) y aguja/medidor. Solo lectura.
-- **Diálogo Añadir efecto:** catálogo de efectos disponibles con nombre, categoría y descripción corta, y botón "Añadir" por efecto; al añadir se cierra, se agrega al final, se selecciona y se anuncia. Catálogo: Noise Gate, Compresor, Overdrive, Distortion, EQ 3 bandas, Chorus, Delay, Reverb, Amp (NAM), Cabinet (IR).
-- **Presets:** Clean, Crunch (Mi rig) — predeterminado, Lead, Ambient. Cambiar de preset reemplaza la cadena (los ids se regeneran). Guardar muestra un toast de confirmación (en la app real abre un diálogo para nombrar/actualizar).
+- **Diálogo Añadir efecto:** catálogo de efectos base (Noise Gate, Compresor, Overdrive, Distortion, EQ 3 bandas, Chorus, Delay, Reverb, Amp (NAM), Cabinet (IR)) **más los efectos firma del tema activo**: `Fuzz` en Grunge 91 y `Bitcrusher` en 8-bit; los firma se etiquetan como «Firma de …». Al añadir se cierra, se agrega al final, se selecciona y se anuncia.
+- **Presets:** Clean, Crunch (Mi rig) — predeterminado, Lead, Ambient + presets temáticos: **Garaje 91** (Grunge, con Fuzz), **Arcade 8-bit** (8-bit, con Bitcrusher), **Bleach 89** (Bleach). Elegir un preset temático activa su tema; cambiar de preset reemplaza la cadena (los ids se regeneran). Guardar muestra un toast de confirmación (en la app real abre un diálogo para nombrar/actualizar).
 - **Estados:** cadena vacía, guitarra desconectada (la cadena se puede editar igual; se muestra aviso y CTA a Ajustes), CPU alta (chip de advertencia), efecto con modelo no instalado.
 
 ### 4.5 Ajustes (`#ajustes`)
@@ -198,11 +206,11 @@ Navegación interna por secciones ancladas + columna de contenido:
 
 ## 7. Qué validar con el prototipo
 
-1. ¿La navegación (`Buscar · Biblioteca · Práctica · Guitarra · Ajustes`) y el protagonismo de la tab convencen?
-2. ¿El flujo **Buscar → importar → Biblioteca → Práctica** se entiende sin explicación?
-3. En `Práctica`: ¿se distingue bien fuente **Stems vs Tab (MIDI)**, los modos **Sin guitarra / Solo guitarra** y la mezcla manual?
-4. ¿El flujo **Añadir audio → Separar pistas → Sin guitarra → tocar encima** es claro (probar con "Río de Barro" o "Pulso")?
-5. ¿El **pedalboard** horizontal con inspector y botones de reordenar se siente cómodo? ¿Faltan efectos prioritarios?
-6. ¿Los ajustes de audio (buffer/latencia) y de modelos de stems comunican bien las compensaciones (calidad vs tiempo vs licencia)?
-7. ¿La estética (paleta cálida, Fraunces + Inter + JetBrains Mono, modo claro/oscuro) es la dirección correcta?
+1. ¿La estética **grunge / inspirada en el grunge de Seattle** (paleta de papel, tinta, amarillo, azul piscina y naranja; Anton para titulares; sellos; sombras duras; modo claro y oscuro) es la dirección correcta? ¿Más limpia, más cruda o así está bien?
+2. ¿La navegación (`Buscar · Biblioteca · Práctica · Guitarra · Ajustes`) y el protagonismo de la tab convencen?
+3. En `Práctica`: ¿se distingue bien fuente **Stems vs Tab (MIDI)**, los modos **Sin guitarra / Solo guitarra** y la mezcla manual? ¿El flujo **Añadir audio → Separar pistas → Sin guitarra → tocar encima** es claro?
+4. En `Guitarra`: ¿los **temas de pedales** (Grunge 91, 8-bit, Bleach) gustan y se entienden como piel + efectos/presets? ¿Qué otros temas faltan?
+5. ¿El **reordenar** arrastrando desde la agarradera y con flechas se siente bien? ¿Haría falta arrastrar desde toda la tarjeta?
+6. ¿Los efectos firma (Fuzz, Bitcrusher) y los presets temáticos son los adecuados? ¿Qué efectos propios agregarías?
+7. ¿Los ajustes de audio (buffer/latencia) y de modelos de stems comunican bien las compensaciones (calidad vs tiempo vs licencia)?
 8. ¿Qué sobra o falta antes de pasar a la Fase 0?

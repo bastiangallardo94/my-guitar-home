@@ -141,10 +141,13 @@ El prototipo HTML se construyó siguiendo las guías de **Modern Web Guidance** 
 - `persistent-toast-notifications`: toasts con `popover="manual"`, región notificadora, botón de cerrar y anuncio accesible.
 - `drag-and-drop` / `dynamic-sort`: para el reordenamiento de efectos se eligieron controles visibles (botones mover) como alternativa accesible principal; el orden del DOM coincide con el visual y se anuncia el cambio.
 - `forms`: etiquetas explícitas, ayudas asociadas, validación tras interacción.
+- `drag-and-drop` / `dynamic-sort`: se añadió el arrastre desde una agarradera con indicador de inserción, auto-scroll en los bordes y anuncio de la nueva posición, manteniendo los botones de flecha como alternativa accesible principal.
+
+**Fuentes y estética:** las tipografías del prototipo (Inter, Fraunces, JetBrains Mono, Anton y Silkscreen) se descargaron de Google Fonts bajo SIL Open Font License. La paleta «Grunge 91» y los temas de pedales son propios; la inspiración en el grunge de Seattle es estética (colores, texturas, época) y no usa logos ni arte de terceros. Ver [`07-temas-de-pedales.md`](07-temas-de-pedales.md).
 
 ## 7. Temas que quedan por investigar en Fase 0
 
-- Pruebas reales de latencia y estabilidad con hardware concreto (¿qué interfaz de audio y SO usa el autor?).
+- **Latencia y estabilidad con el hardware objetivo:** Linux (PipeWire/ALSA) + **Focusrite Scarlett 2i2** a 48 kHz, buffers 64–256; comparar monitoreo directo de la interfaz vs. monitoreo por software con efectos; documentar configuración de PipeWire/`rtkit`.
 - Empaquetado multiplataforma del worker Python (tamaño, antivirus, firmas) vs binario nativo ggml.
 - Modelo de licencia definitivo y viabilidad legal de una eventual distribución pública con modelos de separación.
 - Calidad real de NAM en vivo con la guitarra del usuario y carga de CPU con la cadena completa.
