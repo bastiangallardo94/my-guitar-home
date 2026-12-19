@@ -92,7 +92,8 @@ themes/pedals/bit8/
 ## 4. Cómo se construye la piel en la interfaz
 
 - La UI (React) aplica el tema como un conjunto de **custom properties CSS** sobre el contenedor de la cadena (`[data-pedal-theme="bit8"]`) más unas reglas de forma (radio, borde, sombra, textura). El prototipo usa exactamente esta técnica con CSS puro.
-- El arte por efecto es un SVG chico (por ejemplo una cuadrícula de 8×8 para Chip 8, o un sello de 1–2 tintas para Garaje 91 / Fotocopia). Se elige por `tipo` y se renderiza dentro de la tarjeta; en el motor real no afecta el audio.
+- El arte por efecto es un SVG chico y autocontenido. En el prototipo hay dos estilos: **serigrafía zine** para Garaje 91 y Fotocopia (`design/img/pedals/<tipo>.svg`, 12 ilustraciones generadas con `design/tools/generate_pedal_art.py`: cuerpo de pedal, perillas, footswitch y un emblema propio por efecto) y **píxeles 8×8** para Chip 8 (sprites SVG en línea). El arte se muestra como recorte de papel en la tarjeta, en grande en el inspector y como miniatura en el catálogo; en el tema Fotocopia se pasa a blanco y negro con el filtro del tema. En el motor real no afecta el audio.
+- Las ilustraciones son **originales y reproducibles**: el script `design/tools/generate_pedal_art.py` usa solo Python estándar y escribe los SVG; se pueden regenerar o extender con nuevos emblemas sin depender de herramientas externas ni de imágenes con derechos. Licencia: GPL-3.0-or-later.
 - Los bloques `IN`/`OUT` y la leyenda de la cadena también siguen el tema, para que el tablero se vea coherente.
 - Los estados obligatorios de cada pedal siguen siendo legibles con cualquier tema: normal, hover, seleccionado, en bypass, arrastrando y posición de drop.
 - En el prototipo, la lógica está en `design/prototipo.html`: `PEDAL_THEMES`, `PIXEL_ART`/`pixelSVG()`, las reglas `#chain[data-pedal-theme="…"]` y `setPedalTheme()`.

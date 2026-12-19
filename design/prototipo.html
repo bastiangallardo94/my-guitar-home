@@ -671,7 +671,8 @@ input[type="range"]:focus-visible{outline:3px solid var(--focus); outline-offset
 .pedal-head .pedal-dot{display:none}
 .pedal-name{background:none; border:0; padding:0; text-align:start; font-family:var(--font-display); font-weight:400; font-size:.98rem; color:var(--text); line-height:1.15; letter-spacing:.02em; text-transform:uppercase; border-radius:4px; align-self:flex-start}
 .pedal-name:hover{text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1.5px}
-.pedal-model{margin:0; font-size:.65rem; color:var(--text-3); line-height:1.3; min-block-size:2.7em}
+.pedal-model{margin:0; font-size:.64rem; color:var(--text-3); line-height:1.3; min-block-size:1.25em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pedal-art{display:block; inline-size:100%; block-size:62px; object-fit:contain; background:#efe8da; border:1.5px solid #1d1a16; border-radius:5px; padding:2px 3px; margin-block:2px 1px; box-shadow:1.5px 1.5px 0 color-mix(in srgb, var(--hard-shadow) 40%, transparent)}
 .pedal-pixel{display:none}
 .pedal-knobs{display:flex; justify-content:center; gap:4px; padding-block:4px 0}
 .knob{display:flex; flex-direction:column; align-items:center; gap:3px; inline-size:62px; min-inline-size:0}
@@ -709,6 +710,7 @@ input[type="range"]:focus-visible{outline:3px solid var(--focus); outline-offset
 #chain[data-pedal-theme="bit8"] .pedal-name{font-family:var(--font-pixel); font-weight:700; font-size:.66rem; line-height:1.45; text-transform:uppercase; color:var(--b8-text); text-shadow:1.5px 1.5px 0 var(--b8-shadow); letter-spacing:0}
 #chain[data-pedal-theme="bit8"] .pedal-name:hover{color:var(--b8-yellow)}
 #chain[data-pedal-theme="bit8"] .pedal-model{display:none}
+#chain[data-pedal-theme="bit8"] .pedal-art{display:none}
 #chain[data-pedal-theme="bit8"] .pedal.is-bypassed .pedal-name{color:var(--b8-dim)}
 #chain[data-pedal-theme="bit8"] .pedal-pixel{display:grid; place-items:center; block-size:42px; margin-block:3px 1px; background:#0f0c24; border:2px solid #3a3275; box-shadow:inset 0 0 0 2px #090716}
 #chain[data-pedal-theme="bit8"] .pedal-pixel svg{inline-size:30px; block-size:30px}
@@ -759,6 +761,9 @@ input[type="range"]:focus-visible{outline:3px solid var(--focus); outline-offset
 .inspector-empty p{font-size:.82rem; color:var(--text-2); line-height:1.5}
 .inspector-ic{inline-size:42px; block-size:42px; border-radius:9px; display:grid; place-items:center; background:var(--accent-solid); color:var(--accent-ink); border:2px solid var(--accent-ink); box-shadow:2px 2px 0 var(--hard-shadow)}
 .inspector-top{display:flex; align-items:center; justify-content:space-between; gap:10px}
+.inspector-art{display:block; inline-size:100%; block-size:122px; object-fit:contain; background:#efe8da; border:1.5px solid #1d1a16; border-radius:6px; padding:4px 8px; box-shadow:2px 2px 0 color-mix(in srgb, var(--hard-shadow) 32%, transparent)}
+.inspector-pixel{display:grid; place-items:center; block-size:122px; background:#100d24; border:2px solid #8b7bff; box-shadow:3px 3px 0 #07050f}
+.inspector-pixel svg{inline-size:74px; block-size:74px}
 .inspector h2{font-family:var(--font-display); font-weight:400; font-size:1.6rem; letter-spacing:.02em; line-height:1.05; text-transform:uppercase}
 .inspector .desc{font-size:.82rem; color:var(--text-2); line-height:1.5}
 .inspector-params{display:flex; flex-direction:column; gap:8px; padding-block-start:2px}
@@ -878,7 +883,8 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
 .ob-summary li{display:flex; gap:8px; align-items:flex-start; font-size:.82rem; color:var(--text-2); padding:8px 10px; border:1px solid var(--border); border-radius:11px; background:var(--surface)}
 .ob-summary .ic{inline-size:16px; block-size:16px; color:var(--teal-solid); margin-block-start:2px}
 .effect-catalog{list-style:none; display:flex; flex-direction:column; gap:8px}
-.effect-catalog li{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--surface)}
+.effect-catalog li{display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:11px; padding:9px 11px; border:1.5px solid var(--border-strong); border-radius:10px; background:var(--surface)}
+.fx-art{inline-size:58px; block-size:50px; object-fit:contain; background:#efe8da; border:1.5px solid #1d1a16; border-radius:5px; padding:2px 3px; box-shadow:1.5px 1.5px 0 color-mix(in srgb, var(--hard-shadow) 34%, transparent)}
 .effect-catalog .fx-info{display:flex; flex-direction:column; gap:2px; min-inline-size:0}
 .effect-catalog .fx-title{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
 .effect-catalog strong{font-size:.85rem; font-weight:650}
@@ -2869,6 +2875,7 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
         </span>
       </div>
       <button type="button" class="pedal-name" data-action="select-pedal" data-id="${p.id}" aria-pressed="${p.id === selectedPedalId}">${esc(def.name)}</button>
+      <img class="pedal-art" src="img/pedals/${p.type}.svg" alt="" width="104" height="62" loading="lazy">
       <p class="pedal-model">${esc(def.subtitle)}</p>
       <span class="pedal-pixel" aria-hidden="true">${pixelSVG(p.type)}</span>
       <div class="pedal-knobs">${knobs}</div>
@@ -3033,10 +3040,14 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
       </div>`;
     }).join('');
     const themeTag = def.theme ? `<span class="chip chip-accent">${icon('sparkle', 'ic-sm')}Exclusivo de ${esc(PEDAL_THEMES[def.theme].name)}</span>` : '';
+    const artHTML = state.pedalTheme === 'bit8'
+      ? `<div class="inspector-pixel" aria-hidden="true">${pixelSVG(p.type)}</div>`
+      : `<img class="inspector-art" src="img/pedals/${p.type}.svg" alt="" width="160" height="122" loading="lazy">`;
     el.innerHTML = `<div class="inspector-top">
         <span class="chip"><span class="pedal-dot" style="--pc:${def.color}" aria-hidden="true"></span>${esc(def.category)}</span>
         <label class="switch"><input type="checkbox" role="switch" data-action="inspector-toggle" data-id="${p.id}" ${p.enabled ? 'checked' : ''} aria-label="Activar ${esc(def.name)}"><span class="switch-track" aria-hidden="true"></span></label>
       </div>
+      ${artHTML}
       <div><h2>${esc(def.name)}</h2><p class="desc">${esc(def.desc)}</p>${themeTag ? `<p style="margin-block-start:7px">${themeTag}</p>` : ''}</div>
       <div class="inspector-params">${params}</div>
       <div class="inspector-foot"><span class="hint" data-bypass-note>${p.enabled ? 'Cambios en tiempo real' : 'En bypass: el efecto no procesa señal'}</span><button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-action="remove-pedal" data-id="${p.id}">Quitar efecto</button></div>`;
@@ -3060,6 +3071,7 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
     const el = $('#effect-catalog');
     if (!el) return;
     el.innerHTML = Object.entries(EFFECT_DEFS).filter(([type]) => effectAllowed(type)).map(([type, def]) => `<li>
+      <img class="fx-art" src="img/pedals/${type}.svg" alt="" width="58" height="50" loading="lazy">
       <div class="fx-info">
         <div class="fx-title"><strong>${esc(def.name)}</strong><span class="chip"><span class="pedal-dot" style="--pc:${def.color}" aria-hidden="true"></span>${esc(def.category)}</span>${def.theme ? `<span class="chip chip-accent">${icon('sparkle', 'ic-sm')}Firma de ${esc(PEDAL_THEMES[def.theme].name)}</span>` : ''}</div>
         <p>${esc(def.desc)}</p>
@@ -3094,7 +3106,7 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
     state.pedalTheme = theme;
     syncPedalThemeUI();
     renderEffectCatalog();
-    if (state.view === 'guitarra') renderChain();
+    if (state.view === 'guitarra') { renderChain(); renderInspector(); }
     if (dlgRigOpen()) renderQuickRig();
     if (!opts.silent) toast(`Tema de pedales «${PEDAL_THEMES[theme].name}» activado.`);
     announce(`Tema de pedales: ${PEDAL_THEMES[theme].name}.`);

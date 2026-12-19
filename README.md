@@ -53,7 +53,7 @@ Prueba estos recorridos:
 | Separación de stems | **Sidecar** con protocolo JSON por stdio; Python/PyTorch/ONNX en el MVP, binario nativo ggml/C++ después; modelos descargados bajo demanda con licencia visible (`htdemucs_6s` Equilibrado, BS-RoFormer SW Máxima calidad, Mel-RoFormer Guitar 2 stems) |
 | Búsqueda de tabs | Biblioteca local (SQLite FTS5) + importación de archivos + **API pública de búsqueda de Songsterr** solo como catálogo con enlace a su web; sin scraping ni automatización de su reproductor |
 | Efectos de guitarra | DSP propio en **Rust** (gate, compresor, overdrive, distorsión, EQ, chorus, delay, reverb, Fuzz, Bitcrusher) + **NAM** puro Rust para amplificadores + **IR** para gabinetes; presets JSON; plugins de terceros recién en Fase 4 |
-| Temas de pedales | Paquetes de **piel visual + pack funcional**: **Garaje 91** (Fuzz + preset «Riff Crudo»), **Chip 8** (Bitcrusher + preset «Arcade 8-bit»), **Fotocopia** (preset «Crudo B/N»). Declarativos (JSON + SVG + presets), sin código ejecutable |
+| Temas de pedales | Paquetes de **piel visual + pack funcional**: **Garaje 91** (Fuzz + preset «Riff Crudo»), **Chip 8** (Bitcrusher + preset «Arcade 8-bit»), **Fotocopia** (preset «Crudo B/N»). Declarativos (JSON + SVG + presets), sin código ejecutable. Cada pedal tiene **ilustración SVG original** (estilo serigrafía zine) en tarjetas, inspector y catálogo |
 | Estética de la app | **Grunge crudo**: papel con grano y trama de semitonos, tinta, amarillo, azul piscina, naranja óxido y verde flannel; titulares Anton con sombra desplazada, sellos, cinta adhesiva, contornos de tinta y sombras duras; navbar superior sin sidebar; modo claro y oscuro |
 | Almacenamiento | 100 % local: SQLite + archivos (`tabs/`, `audio/`, `stems/`, `models/`, `presets/`, `themes/`) |
 | Entorno objetivo inicial | **Linux** (PipeWire/ALSA) + interfaz **Focusrite Scarlett 2i2**; CI y builds para Linux, macOS y Windows |
@@ -71,5 +71,6 @@ Prueba estos recorridos:
 
 - Todos los nombres de canciones, artistas, tabs y datos del prototipo son ficticios y solo ilustran la interfaz; los tabs y audios de ejemplo son originales/generados.
 - Las fuentes de `design/fonts/` son Inter, Fraunces, JetBrains Mono, Anton y Silkscreen (SIL Open Font License).
+- Las ilustraciones de los pedales (`design/img/pedals/*.svg`) son arte original generado con `python3 design/tools/generate_pedal_art.py` (GPL-3.0-or-later); se usan como recorte de papel en Garaje 91 y Fotocopia, y como sprites pixelados en Chip 8.
 - Las versiones y licencias de librerías citadas corresponden a la investigación de diciembre de 2026 y se re-verifican al iniciar la implementación (ver `docs/06-investigacion-fuentes.md`).
 - Licencias: [`docs/08-licencias-en-simple.md`](docs/08-licencias-en-simple.md). Temas de pedales: [`docs/07-temas-de-pedales.md`](docs/07-temas-de-pedales.md).

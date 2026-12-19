@@ -7,7 +7,7 @@
 - **Cómo abrir localmente:** doble clic o `xdg-open design/prototipo.html` (Chrome/Chromium/Edge/Firefox recientes). No necesita servidor ni instalar nada; las fuentes se cargan desde `design/fonts/`. `index.html` redirige a `prototipo.html` conservando el hash (útil para GitHub Pages).
 - **Naturaleza:** archivo único con HTML + CSS + JavaScript embebidos, sin dependencias externas. No hay backend ni audio real: el transporte, los medidores, la separación de stems, los temas y los estados se simulan con JavaScript para poder recorrer los flujos.
 - **Pantallas:** `#buscar`, `#biblioteca`, `#practica`, `#guitarra`, `#ajustes`. También hay diálogos de importar, confirmación, onboarding, añadir efecto y **pedalboard rápido**.
-- **Datos:** canciones, artistas, cifras, tabs y audios son ficticios y originales. Songsterr aparece solo como ejemplo del catálogo de búsqueda con enlace externo.
+- **Datos:** canciones, artistas, cifras, tabs, audios e ilustraciones de pedales son ficticios u originales. Songsterr aparece solo como ejemplo del catálogo de búsqueda con enlace externo.
 
 ## Dirección visual: «Grunge 91» (más crudo)
 
@@ -30,6 +30,7 @@ En la cabecera de la tarjeta **Cadena de efectos** hay un selector **Tema**:
 
 - Cambiar de tema cambia la piel y el catálogo de «Añadir efecto», pero **no** modifica la cadena actual ni los parámetros.
 - Elegir un preset temático activa su tema automáticamente.
+- Cada pedal muestra una **ilustración SVG original** (`img/pedals/<tipo>.svg`, estilo serigrafía zine, generada con `tools/generate_pedal_art.py`) como recorte de papel en la tarjeta, en grande en el inspector y como miniatura en el diálogo de añadir efecto. Fotocopia la pasa a blanco y negro con el filtro del tema; Chip 8 usa sprites pixelados 8×8 en su lugar.
 - El efecto firma aparece marcado como «Firma de …» en el diálogo y como «Exclusivo de …» en el inspector.
 - Nombres y criterios para inventar temas nuevos: [`docs/07-temas-de-pedales.md`](../docs/07-temas-de-pedales.md).
 
