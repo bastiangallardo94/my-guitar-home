@@ -520,3 +520,24 @@ h1{font-family:var(--font-display);font-weight:400;font-size:clamp(2rem,3.4vw,3r
 /* Almacenamiento en Ajustes */
 .storage-usage li { display: flex; justify-content: space-between; gap: 1rem; }
 .storage-usage .storage-total { margin-top: .25rem; padding-top: .4rem; border-top: 1px solid var(--border, currentColor); font-weight: 700; }
+
+
+/* Diagnóstico de conexión */
+.diag-card { margin-bottom: 14px; }
+.diag-pill.ok { background: var(--teal-soft); color: var(--teal-text); border-color: var(--teal); }
+.diag-pill.warn { background: var(--amber-soft); color: var(--amber-text); border-color: var(--slider-fill); }
+.diag-pill.error { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-solid); }
+.diag-list { list-style: none; margin: 10px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.diag-item { display: flex; gap: 8px; align-items: flex-start; border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface-2); }
+.diag-item div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.diag-item strong { font-size: .82rem; }
+.diag-item span { font-size: .76rem; color: var(--text-2); overflow-wrap: anywhere; }
+.diag-item small { font-size: .72rem; color: var(--text-3); }
+.diag-item.diag-error { border-color: var(--danger-solid); background: var(--danger-soft); }
+.diag-item.diag-warn { border-color: var(--slider-fill); background: var(--amber-soft); }
+.diag-item.diag-ok { border-color: var(--teal); }
+.status-dot.warn { background: var(--slider-fill); }
+.diag-live { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; justify-content: space-between; border-top: 1.5px dashed var(--border); padding-top: 10px; }
+.diag-signal { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 5px; }
+.diag-signal strong { font-size: .8rem; }
+.diag-actions { align-items: center; }

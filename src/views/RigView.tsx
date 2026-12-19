@@ -32,7 +32,7 @@ import {
   type UserRigPreset,
 } from '../lib/rig';
 import { useI18n } from '../lib/i18n';
-import type { AudioDevices, EngineInfo, Levels, LoadedExtra, Song, TunerStatus } from '../types';
+import type { AudioDevices, AudioDiagnostics, EngineInfo, Levels, LoadedExtra, Song, TunerStatus } from '../types';
 
 const BAR_COUNT = 22;
 const EMPTY_TUNER: TunerStatus = {
@@ -102,6 +102,10 @@ export default function RigView({
   const [modelBusy, setModelBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [diag, setDiag] = useState<AudioDiagnostics | null>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
+  const [diagTick, setDiagTick] = useState(0);
+  const [toneOn, setToneOn] = useState(false);
   const runningRef = useRef(false);
   const modelInputRef = useRef<HTMLInputElement>(null);
 
@@ -141,8 +145,24 @@ export default function RigView({
         setFxModels(map);
         const saved = loadAudioPrefs();
         const pick = (savedName: string, list: string[], fallback?: string | null) => {
-          if (savedName && (list.includes(savedName) || savedName.toLowerCase().includes('default'))) return savedName;
-          return fallback || list[0] || '';
+          if (savedName) {
+            if (list.includes(savedName)) return savedName;
+            const lower = savedName.toLowerCase();
+            // Migra nombres antiguos/ambiguos (p. ej. «Scarlett 2i2 4th Gen» →
+            // «Scarlett 2i2 4th Gen, USB Audio») y dispositivos virtuales antiguos.
+            const match = list.find((name) => {
+              const nl = name.toLowerCase();
+              return nl === lower || nl.startsWith(`${lower},`) || nl.startsWith(lower) || lower.startsWith(nl);
+            });
+            if (match) return match;
+            if (lower.includes('default')) {
+              if (fallback && list.includes(fallback)) return fallback;
+              const defMatch = list.find((name) => name.toLowerCase().includes('default audio device'));
+              if (defMatch) return defMatch;
+            }
+          }
+          if (fallback && list.includes(fallback)) return fallback;
+          return list[0] || '';
         };
         setInput(pick(saved.input, dev.inputs, dev.defaultInput));
         setOutput(pick(saved.output, dev.outputs, dev.defaultOutput));
@@ -200,6 +220,34 @@ export default function RigView({
       void api.setTunerEnabled(false).catch(() => undefined);
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDiagBusy(true);
+    api
+      .audioDiagnostics(input || undefined, output || undefined)
+      .then((d) => {
+        if (!cancelled) setDiag(d);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setDiagBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [input, output, running, diagTick]);
+
+  async function toggleTestTone() {
+    const next = !toneOn;
+    try {
+      await api.setTestTone(next);
+      setToneOn(next);
+      onNotify(t(next ? 'Tono de prueba activado (440 Hz).' : 'Tono de prueba desactivado.'));
+    } catch (err) {
+      onNotify(t('No se pudo cambiar el tono de prueba: {err}', { err: String(err) }));
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -371,6 +419,7 @@ export default function RigView({
   async function startEngine() {
     setBusy(true);
     setError('');
+    setToneOn(false);
     try {
       await api.setFxChain(toFxSpecs(nodes));
       await api.setAudioGains(inputGain / 100, masterGain / 100);
@@ -382,6 +431,7 @@ export default function RigView({
       setRunning(false);
     } finally {
       setBusy(false);
+      setDiagTick((v) => v + 1);
     }
   }
 
@@ -392,14 +442,19 @@ export default function RigView({
       onNotify(t('No se pudo detener el motor: {err}', { err: String(err) }));
     }
     setRunning(false);
+    setToneOn(false);
     setLevels({ input: 0, output: 0 });
     setTuner(EMPTY_TUNER);
     setInfo((prev) => (prev ? { ...prev, running: false } : prev));
+    setDiagTick((v) => v + 1);
   }
 
   const selectedModel = selected ? fxModels[selected.id] : undefined;
   const tunerCents = Math.max(-50, Math.min(50, tuner.cents));
   const tunerLabel = tuner.active ? `${tuner.note}${tuner.octave}` : '—';
+  const diagErrors = diag?.checks.filter((c) => c.status === 'error').length ?? 0;
+  const diagWarns = diag?.checks.filter((c) => c.status === 'warn').length ?? 0;
+  const diagStatus = diagErrors > 0 ? 'error' : diagWarns > 0 ? 'warn' : 'ok';
 
   return (
     <div className="view-inner">
@@ -490,6 +545,61 @@ export default function RigView({
             <p className="hint">{t('Usa auriculares para evitar acoples. Si no escuchas nada, revisa que la interfaz y la salida usen la misma frecuencia y que el monitoreo directo de la Scarlett no esté duplicando la señal.')}</p>
           </div>
         </div>
+      </section>
+
+      <section className="card rig-card diag-card" aria-labelledby="diag-title">
+        <div className="engine-head">
+          <h2 id="diag-title">{t('Diagnóstico de conexión')}</h2>
+          <span className={`status-pill diag-pill ${diagStatus}`}>
+            {diagStatus === 'error' ? t('Hay errores') : diagStatus === 'warn' ? t('Hay avisos') : t('Todo listo')}
+          </span>
+        </div>
+        {diag ? (
+          <>
+            <p className="hint">
+              {t('Host de audio: {host} · Entrada: {in} · Salida: {out}', {
+                host: diag.host,
+                in: diag.inputDevice || t('predeterminado'),
+                out: diag.outputDevice || t('predeterminado'),
+              })}
+            </p>
+            <ul className="diag-list">
+              {diag.checks.map((c) => (
+                <li key={c.id} className={`diag-item diag-${c.status}`}>
+                  <span className={`status-dot ${c.status === 'ok' ? 'ok' : c.status === 'error' ? 'bad' : 'warn'}`} aria-hidden="true" />
+                  <div>
+                    <strong>{t(c.title)}</strong>
+                    <span>{t(c.detail)}</span>
+                    {c.hint && <small>{t(c.hint)}</small>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="diag-live">
+              <div className="diag-signal">
+                <strong>{t('Señal de entrada')}</strong>
+                <Meter value={levels.input} label={t('Entrada')} />
+                <span className="hint">
+                  {running
+                    ? levels.input > 0.02
+                      ? t('Señal detectada ({pct} %)', { pct: Math.round(levels.input * 100) })
+                      : t('Sin señal: toca la guitarra y revisa entrada, ganancia e interruptor INST.')
+                    : t('Inicia el audio para ver la señal.')}
+                </span>
+              </div>
+              <div className="rig-actions diag-actions">
+                <button type="button" className="btn btn-secondary btn-sm" disabled={diagBusy} onClick={() => setDiagTick((v) => v + 1)}>
+                  {diagBusy ? t('Comprobando…') : t('Actualizar diagnóstico')}
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={!running} aria-pressed={toneOn} onClick={() => void toggleTestTone()}>
+                  {toneOn ? t('Detener tono de prueba') : t('Probar salida (440 Hz)')}
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <p className="hint">{t('Comprobando conexión…')}</p>
+        )}
       </section>
 
       <div className="rig-grid board-layout" data-pedal-theme={theme}>

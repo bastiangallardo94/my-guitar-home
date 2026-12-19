@@ -81,6 +81,31 @@ export interface Levels {
   output: number;
 }
 
+export interface DiagnosticCheck {
+  id: string;
+  status: 'ok' | 'warn' | 'error' | 'info' | string;
+  title: string;
+  detail: string;
+  hint?: string | null;
+}
+
+export interface AudioDiagnostics {
+  host: string;
+  inputDevice?: string | null;
+  outputDevice?: string | null;
+  inputFound: boolean;
+  outputFound: boolean;
+  inputSampleRate?: number | null;
+  outputSampleRate?: number | null;
+  inputChannels?: number | null;
+  outputChannels?: number | null;
+  compatible: boolean;
+  engineRunning: boolean;
+  engineSampleRate?: number | null;
+  engineError?: string | null;
+  checks: DiagnosticCheck[];
+}
+
 export interface AudioInfo {
   fileName: string;
   durationMs: number;

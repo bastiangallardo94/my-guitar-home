@@ -15,7 +15,7 @@ use player::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -73,6 +73,35 @@ pub struct PlayerInfo {
     pub sample_rate: u32,
     pub speed: f32,
     pub stems: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticCheck {
+    pub id: String,
+    pub status: String,
+    pub title: String,
+    pub detail: String,
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDiagnostics {
+    pub host: String,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub input_found: bool,
+    pub output_found: bool,
+    pub input_sample_rate: Option<u32>,
+    pub output_sample_rate: Option<u32>,
+    pub input_channels: Option<u16>,
+    pub output_channels: Option<u16>,
+    pub compatible: bool,
+    pub engine_running: bool,
+    pub engine_sample_rate: Option<u32>,
+    pub engine_error: Option<String>,
+    pub checks: Vec<DiagnosticCheck>,
 }
 
 struct NodeHandles {
@@ -177,6 +206,7 @@ pub struct AudioEngine {
     tuner_join: Mutex<Option<JoinHandle<()>>>,
     /// Indica si el motor actual ya tiene un StretchBank instalado.
     stretch_prepared: Arc<AtomicBool>,
+    test_tone: Arc<AtomicBool>,
 }
 
 impl Default for AudioEngine {
@@ -323,9 +353,12 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
     mut player: OutputPlayer,
     meter: Arc<AtomicU32>,
     gain: Arc<AtomicU32>,
+    test_tone: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let channels = config.channels.max(1) as usize;
     let err_meter = Arc::clone(&meter);
+    let out_sr = config.sample_rate.max(1) as f32;
+    let mut tone_phase = 0.0f32;
     device.build_output_stream(
         config,
         move |data: &mut [T], _| {
@@ -340,6 +373,7 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
                 player.runtime.handle_command(cmd, &mut player.recycle_tx);
             }
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
+            let tone_on = test_tone.load(Ordering::Relaxed);
             let mut peak = 0f32;
             let total_frames = data.len() / channels;
             let mut frame_index = 0usize;
@@ -358,8 +392,20 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
                     let processed = player.guitar_buf[i];
                     let song_l = player.mix_buf[i * 2];
                     let song_r = player.mix_buf[i * 2 + 1];
-                    let left = ((processed + song_l) * g).clamp(-1.0, 1.0);
-                    let right = ((processed + song_r) * g).clamp(-1.0, 1.0);
+                    let mut left = (processed + song_l) * g;
+                    let mut right = (processed + song_r) * g;
+                    if tone_on {
+                        // Tono de prueba para diagnóstico de salida (independiente del master gain).
+                        let tone = (tone_phase * std::f32::consts::TAU).sin() * 0.12;
+                        tone_phase += 440.0 / out_sr;
+                        if tone_phase >= 1.0 {
+                            tone_phase -= 1.0;
+                        }
+                        left += tone;
+                        right += tone;
+                    }
+                    let left = left.clamp(-1.0, 1.0);
+                    let right = right.clamp(-1.0, 1.0);
                     peak = peak.max(left.abs()).max(right.abs());
                     let offset = (frame_index + i) * channels;
                     match channels {
@@ -396,21 +442,78 @@ fn choose_output_config(
     device: &Device,
     target_rate: u32,
 ) -> Result<SupportedStreamConfig, String> {
+    let label = device_name(device).unwrap_or_else(|| "salida".to_string());
     if let Ok(default) = device.default_output_config() {
         if default.sample_rate() == target_rate {
             return Ok(default);
         }
     }
+    let mut saw_any = false;
     if let Ok(ranges) = device.supported_output_configs() {
         for range in ranges {
+            saw_any = true;
             if range.min_sample_rate() <= target_rate && range.max_sample_rate() >= target_rate {
                 return Ok(range.with_sample_rate(target_rate));
             }
         }
     }
-    Err(format!(
-        "El dispositivo de salida no admite {target_rate} Hz (la entrada usa esa frecuencia). Elige una salida compatible o ajusta la frecuencia en PipeWire/ALSA."
-    ))
+    if !saw_any {
+        Err(format!(
+            "La salida «{label}» no tiene configuraciones de audio disponibles. Elige otro dispositivo de salida (idealmente la misma interfaz que la entrada)."
+        ))
+    } else {
+        Err(format!(
+            "La salida «{label}» no admite {target_rate} Hz (la entrada usa esa frecuencia). Elige una salida compatible o una entrada que comparta frecuencia."
+        ))
+    }
+}
+
+fn usable_device_name(device: &Device, input: bool) -> Option<String> {
+    let desc = device.description().ok()?;
+    if matches!(
+        desc.driver(),
+        Some("null" | "usbstream" | "oss" | "pipewire" | "pulse" | "jack" | "default")
+    ) {
+        return None;
+    }
+    let name = desc.name().to_string();
+    if name.trim().is_empty() {
+        return None;
+    }
+    if input {
+        device.default_input_config().ok()?;
+    } else {
+        device.default_output_config().ok()?;
+    }
+    Some(name)
+}
+
+fn suggest_usable_device(host: &cpal::Host, wanted: &str, input: bool) -> Option<String> {
+    let wanted_lower = wanted.to_lowercase();
+    let base = wanted_lower
+        .split(',')
+        .next()
+        .unwrap_or(&wanted_lower)
+        .trim()
+        .to_string();
+    let devices: Vec<Device> = if input {
+        host.input_devices().ok()?.collect()
+    } else {
+        host.output_devices().ok()?.collect()
+    };
+    for device in devices {
+        if let Some(name) = usable_device_name(&device, input) {
+            let lower = name.to_lowercase();
+            if lower == wanted_lower
+                || lower == base
+                || lower.starts_with(&wanted_lower)
+                || lower.starts_with(&base)
+            {
+                return Some(name);
+            }
+        }
+    }
+    None
 }
 
 impl AudioEngine {
@@ -438,29 +541,56 @@ impl AudioEngine {
             tuner_enabled: Arc::new(AtomicBool::new(false)),
             tuner_join: Mutex::new(None),
             stretch_prepared: Arc::new(AtomicBool::new(false)),
+            test_tone: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn list_devices(&self) -> AudioDevices {
         let host = cpal::default_host();
-        let mut inputs: Vec<String> = host
-            .input_devices()
-            .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
-            .unwrap_or_default();
-        let mut outputs: Vec<String> = host
-            .output_devices()
-            .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
-            .unwrap_or_default();
-        inputs.dedup();
-        outputs.dedup();
-        let default_input = host.default_input_device().and_then(|d| device_name(&d));
-        let default_output = host.default_output_device().and_then(|d| device_name(&d));
-        let default_sample_rate = host
-            .default_input_device()
+        // CPAL/ALSA expone muchos alias PCM con el mismo nombre (surround, iec958,
+        // usbstream…) y algunos sin captura/reproducción utilizable. Nos quedamos
+        // solo con dispositivos con configuración válida y deduplicados por nombre.
+        let mut inputs = Vec::new();
+        let mut seen_in = HashSet::new();
+        if let Ok(devices) = host.input_devices() {
+            for device in devices {
+                if let Some(name) = usable_device_name(&device, true) {
+                    if seen_in.insert(name.clone()) {
+                        inputs.push(name);
+                    }
+                }
+            }
+        }
+        let mut outputs = Vec::new();
+        let mut seen_out = HashSet::new();
+        if let Ok(devices) = host.output_devices() {
+            for device in devices {
+                if let Some(name) = usable_device_name(&device, false) {
+                    if seen_out.insert(name.clone()) {
+                        outputs.push(name);
+                    }
+                }
+            }
+        }
+        let default_input_device = host.default_input_device();
+        let default_input = default_input_device.as_ref().and_then(device_name);
+        if let Some(name) = &default_input {
+            if seen_in.insert(name.clone()) {
+                inputs.insert(0, name.clone());
+            }
+        }
+        let default_output_device = host.default_output_device();
+        let default_output = default_output_device.as_ref().and_then(device_name);
+        if let Some(name) = &default_output {
+            if seen_out.insert(name.clone()) {
+                outputs.insert(0, name.clone());
+            }
+        }
+        let default_sample_rate = default_input_device
             .and_then(|d| d.default_input_config().ok())
             .map(|c| c.sample_rate())
             .or_else(|| {
-                host.default_output_device()
+                default_output_device
                     .and_then(|d| d.default_output_config().ok())
                     .map(|c| c.sample_rate())
             });
@@ -493,6 +623,226 @@ impl AudioEngine {
 
     /// Activa o pausa el afinador. Desactivado no se copian muestras al anillo
     /// del afinador ni se ejecuta YIN, ahorrando CPU cuando no se ve Guitarra.
+    /// Tono de prueba a 440 Hz en la salida (solo para diagnóstico).
+    pub fn set_test_tone(&self, enabled: bool) {
+        self.test_tone.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Diagnóstico de conexión de audio sin bloquear el motor actual.
+    pub fn diagnose(&self, input: Option<&str>, output: Option<&str>) -> AudioDiagnostics {
+        let host = cpal::default_host();
+        let devices = self.list_devices();
+        let wanted_in = input.filter(|s| !s.trim().is_empty());
+        let wanted_out = output.filter(|s| !s.trim().is_empty());
+        let in_label = wanted_in
+            .map(str::to_string)
+            .or_else(|| devices.default_input.clone());
+        let out_label = wanted_out
+            .map(str::to_string)
+            .or_else(|| devices.default_output.clone());
+        let mut checks = Vec::new();
+        let mut input_found = false;
+        let mut output_found = false;
+        let mut input_rate = None;
+        let mut output_rate = None;
+        let mut input_channels = None;
+        let mut output_channels = None;
+
+        let in_device = find_device(&host, wanted_in, true);
+        let mut input_cfg = None;
+        match &in_device {
+            None => checks.push(DiagnosticCheck {
+                id: "input".into(),
+                status: "error".into(),
+                title: "Entrada no encontrada".into(),
+                detail: format!(
+                    "No se encontró el dispositivo de entrada seleccionado ({}).",
+                    in_label.as_deref().unwrap_or("ninguno")
+                ),
+                hint: Some(
+                    "Conecta tu interfaz, pulsa Actualizar y elige una entrada de la lista.".into(),
+                ),
+            }),
+            Some(device) => {
+                input_found = true;
+                let label = in_label.clone().unwrap_or_else(|| "entrada".into());
+                match device.default_input_config() {
+                    Ok(cfg) => {
+                        let cfg_rate = cfg.sample_rate();
+                        let cfg_channels = cfg.channels();
+                        let cfg_format = cfg.sample_format();
+                        input_rate = Some(cfg_rate);
+                        input_channels = Some(cfg_channels);
+                        input_cfg = Some(cfg);
+                        let is_default = label.to_lowercase().contains("default audio device");
+                        checks.push(DiagnosticCheck {
+                            id: "input".into(),
+                            status: if is_default { "warn".into() } else { "ok".into() },
+                            title: if is_default {
+                                "Entrada predeterminada del sistema".into()
+                            } else {
+                                "Entrada disponible".into()
+                            },
+                            detail: format!(
+                                "{} · {} Hz · {} canal(es) · {:?}",
+                                label, cfg_rate, cfg_channels, cfg_format
+                            ),
+                            hint: if is_default {
+                                Some("Si usas una interfaz USB (p. ej. Scarlett), selecciónala explícitamente en Entrada para no capturar el micrófono del equipo.".into())
+                            } else {
+                                None
+                            },
+                        });
+                    }
+                    Err(err) => {
+                        let suggestion = suggest_usable_device(&host, &label, true);
+                        checks.push(DiagnosticCheck {
+                            id: "input".into(),
+                            status: "error".into(),
+                            title: "La entrada no se puede abrir".into(),
+                            detail: format!("{}: {err}", label),
+                            hint: Some(match suggestion {
+                                Some(s) => format!("Selecciona «{s}» en Entrada (puede ser la misma interfaz con otro nombre ALSA)."),
+                                None => "Comprueba que la interfaz esté conectada, desbloqueada y no esté siendo usada en exclusiva por otra app.".into(),
+                            }),
+                        });
+                    }
+                }
+            }
+        }
+
+        let out_device = find_device(&host, wanted_out, false);
+        match &out_device {
+            None => checks.push(DiagnosticCheck {
+                id: "output".into(),
+                status: "error".into(),
+                title: "Salida no encontrada".into(),
+                detail: format!(
+                    "No se encontró el dispositivo de salida seleccionado ({}).",
+                    out_label.as_deref().unwrap_or("ninguno")
+                ),
+                hint: Some(
+                    "Conecta tus auriculares/salida o elige otra salida de la lista.".into(),
+                ),
+            }),
+            Some(device) => {
+                output_found = true;
+                let label = out_label.clone().unwrap_or_else(|| "salida".into());
+                match device.default_output_config() {
+                    Ok(cfg) => {
+                        output_rate = Some(cfg.sample_rate());
+                        output_channels = Some(cfg.channels());
+                        checks.push(DiagnosticCheck {
+                            id: "output".into(),
+                            status: "ok".into(),
+                            title: "Salida disponible".into(),
+                            detail: format!(
+                                "{} · {} Hz · {} canal(es) · {:?}",
+                                label,
+                                cfg.sample_rate(),
+                                cfg.channels(),
+                                cfg.sample_format()
+                            ),
+                            hint: None,
+                        });
+                    }
+                    Err(err) => {
+                        let suggestion = suggest_usable_device(&host, &label, false);
+                        checks.push(DiagnosticCheck {
+                            id: "output".into(),
+                            status: "error".into(),
+                            title: "La salida no se puede abrir".into(),
+                            detail: format!("{}: {err}", label),
+                            hint: Some(match suggestion {
+                                Some(s) => format!("Selecciona «{s}» en Salida."),
+                                None => "Elige otra salida disponible en el selector.".into(),
+                            }),
+                        });
+                    }
+                }
+            }
+        }
+
+        let mut compatible = false;
+        if let (Some(cfg), Some(out_dev)) = (input_cfg, out_device.as_ref()) {
+            match choose_output_config(out_dev, cfg.sample_rate()) {
+                Ok(out_cfg) => {
+                    compatible = true;
+                    checks.push(DiagnosticCheck {
+                        id: "rate".into(),
+                        status: "ok".into(),
+                        title: "Frecuencias compatibles".into(),
+                        detail: format!(
+                            "Entrada y salida pueden usar {} Hz (salida: {} canal(es)).",
+                            cfg.sample_rate(),
+                            out_cfg.channels()
+                        ),
+                        hint: None,
+                    });
+                }
+                Err(err) => checks.push(DiagnosticCheck {
+                    id: "rate".into(),
+                    status: "error".into(),
+                    title: "Frecuencias incompatibles".into(),
+                    detail: err,
+                    hint: Some("Elige la misma interfaz para entrada y salida o revisa la frecuencia en PipeWire/ALSA (48 kHz recomendado).".into()),
+                }),
+            }
+        }
+
+        let info = self.info();
+        if info.running {
+            checks.push(DiagnosticCheck {
+                id: "engine".into(),
+                status: "ok".into(),
+                title: "Motor de audio activo".into(),
+                detail: format!(
+                    "{} · {} Hz · entrada {} can · salida {} can",
+                    info.output_device
+                        .clone()
+                        .unwrap_or_else(|| "salida".into()),
+                    info.sample_rate.unwrap_or(0),
+                    info.input_channels.unwrap_or(0),
+                    info.output_channels.unwrap_or(0)
+                ),
+                hint: None,
+            });
+        } else if let Some(err) = info.error.clone() {
+            checks.push(DiagnosticCheck {
+                id: "engine".into(),
+                status: "error".into(),
+                title: "El último intento de iniciar el motor falló".into(),
+                detail: err,
+                hint: Some("Corrige el dispositivo/frecuencia indicado arriba y pulsa de nuevo Iniciar audio.".into()),
+            });
+        } else {
+            checks.push(DiagnosticCheck {
+                id: "engine".into(),
+                status: "info".into(),
+                title: "Motor detenido".into(),
+                detail: "Pulsa Iniciar audio para abrir entrada y salida.".into(),
+                hint: None,
+            });
+        }
+
+        AudioDiagnostics {
+            host: format!("{:?}", host.id()),
+            input_device: wanted_in.map(str::to_string),
+            output_device: wanted_out.map(str::to_string),
+            input_found,
+            output_found,
+            input_sample_rate: input_rate,
+            output_sample_rate: output_rate,
+            input_channels,
+            output_channels,
+            compatible,
+            engine_running: info.running,
+            engine_sample_rate: info.sample_rate,
+            engine_error: info.error,
+            checks,
+        }
+    }
+
     pub fn set_tuner_enabled(&self, enabled: bool) {
         self.tuner_enabled.store(enabled, Ordering::SeqCst);
         if !enabled {
@@ -722,6 +1072,7 @@ impl AudioEngine {
         }
         self.meter_in.store(0f32.to_bits(), Ordering::Relaxed);
         self.meter_out.store(0f32.to_bits(), Ordering::Relaxed);
+        self.test_tone.store(false, Ordering::Relaxed);
         if let Ok(mut info) = self.info.lock() {
             info.running = false;
         }
@@ -915,6 +1266,7 @@ impl AudioEngine {
         master_gain: Option<f32>,
     ) -> Result<EngineInfo, String> {
         self.stop_processing();
+        self.test_tone.store(false, Ordering::Relaxed);
         self.set_gains(input_gain.unwrap_or(1.0), master_gain.unwrap_or(1.0));
 
         // Prepara la cadena actual con los atómicos ya compartidos.
@@ -950,6 +1302,7 @@ impl AudioEngine {
 
         let meter_in = Arc::clone(&self.meter_in);
         let meter_out = Arc::clone(&self.meter_out);
+        let test_tone_for_stream = Arc::clone(&self.test_tone);
         let gain_in = Arc::clone(&self.gain_in);
         let gain_out = Arc::clone(&self.gain_out);
 
@@ -973,9 +1326,11 @@ impl AudioEngine {
                     let in_name = device_name(&in_device).unwrap_or_else(|| "entrada".into());
                     let out_name = device_name(&out_device).unwrap_or_else(|| "salida".into());
 
-                    let in_supported = in_device
-                        .default_input_config()
-                        .map_err(|e| format!("Entrada sin configuración disponible: {e}"))?;
+                    let in_supported = in_device.default_input_config().map_err(|e| {
+                        format!(
+                            "La entrada «{in_name}» no tiene una configuración de audio disponible ({e}). Elige otra entrada (idealmente tu interfaz USB) o revisa que esté conectada y libre."
+                        )
+                    })?;
                     let in_format = in_supported.sample_format();
                     let in_rate = in_supported.sample_rate();
                     let in_config: StreamConfig = in_supported.config();
@@ -1064,6 +1419,7 @@ impl AudioEngine {
                             output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
+                            Arc::clone(&test_tone_for_stream),
                         ),
                         SampleFormat::I16 => build_output_stream::<i16>(
                             &out_device,
@@ -1075,6 +1431,7 @@ impl AudioEngine {
                             output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
+                            Arc::clone(&test_tone_for_stream),
                         ),
                         SampleFormat::U16 => build_output_stream::<u16>(
                             &out_device,
@@ -1086,6 +1443,7 @@ impl AudioEngine {
                             output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
+                            Arc::clone(&test_tone_for_stream),
                         ),
                         SampleFormat::I32 => build_output_stream::<i32>(
                             &out_device,
@@ -1097,6 +1455,7 @@ impl AudioEngine {
                             output_player,
                             Arc::clone(&meter_out),
                             Arc::clone(&gain_out),
+                            Arc::clone(&test_tone_for_stream),
                         ),
                         other => return Err(format!("Formato de salida no soportado: {other:?}")),
                     }

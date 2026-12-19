@@ -357,6 +357,20 @@ fn set_tuner_enabled(state: State<AppState>, enabled: bool) {
 }
 
 #[tauri::command]
+fn audio_diagnostics(
+    state: State<AppState>,
+    input: Option<String>,
+    output: Option<String>,
+) -> mgh_audio::AudioDiagnostics {
+    state.audio.diagnose(input.as_deref(), output.as_deref())
+}
+
+#[tauri::command]
+fn set_test_tone(state: State<AppState>, enabled: bool) {
+    state.audio.set_test_tone(enabled);
+}
+
+#[tauri::command]
 fn set_audio_gains(state: State<AppState>, input_gain: f32, master_gain: f32) {
     state.audio.set_gains(input_gain, master_gain);
 }
@@ -923,6 +937,8 @@ pub fn run() {
             audio_status,
             audio_levels,
             audio_meters,
+            audio_diagnostics,
+            set_test_tone,
             set_tuner_enabled,
             set_audio_gains,
             set_fx_chain,

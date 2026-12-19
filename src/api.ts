@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { AppInfo, AudioDevices, AudioInfo, CatalogSong, DownloadTabInfo, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, StorageUsage, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
+import type { AppInfo, AudioDevices, AudioDiagnostics, AudioInfo, CatalogSong, DownloadTabInfo, EngineInfo, ExportResult, ImportTabInput, Levels, LoadedExtra, PlayerInfo, PracticeStats, Song, StemJobStatus, StorageUsage, TabSynthInfo, TunerStatus, WorkerStatus } from './types';
 import type { FxNodeSpec } from './lib/rig';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -49,6 +49,9 @@ export const api = {
   audioStatus: () => invoke<EngineInfo>('audio_status'),
   audioLevels: () => invoke<Levels>('audio_levels'),
   audioMeters: () => invoke<{ levels: Levels; tuner: TunerStatus }>('audio_meters'),
+  audioDiagnostics: (input?: string, output?: string) =>
+    invoke<AudioDiagnostics>('audio_diagnostics', { input: input ?? null, output: output ?? null }),
+  setTestTone: (enabled: boolean) => invoke<void>('set_test_tone', { enabled }),
   setTunerEnabled: (enabled: boolean) => invoke<void>('set_tuner_enabled', { enabled }),
   setAudioGains: (inputGain: number, masterGain: number) => invoke<void>('set_audio_gains', { inputGain, masterGain }),
   setFxChain: async (nodes: FxNodeSpec[]) => {
