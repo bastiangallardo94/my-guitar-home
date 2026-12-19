@@ -7,13 +7,14 @@ use mgh_core::{
     StemJobStatus, StemManager, TabData,
 };
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
 struct AppState {
     library: Library,
-    audio: AudioEngine,
-    stems: StemManager,
+    audio: Arc<AudioEngine>,
+    stems: Arc<StemManager>,
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -126,10 +127,13 @@ fn get_tab_data(state: State<AppState>, id: String) -> Result<TabData, String> {
 }
 
 #[tauri::command]
-fn delete_song(state: State<AppState>, id: String) -> Result<(), String> {
+async fn delete_song(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.stems.reset(&id);
     state.audio.clear_stems();
-    state.library.delete_song(&id)
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || library.delete_song(&id))
+        .await
+        .map_err(|e| format!("No se pudo borrar la canción: {e}"))?
 }
 
 #[tauri::command]
@@ -174,6 +178,23 @@ fn audio_levels(state: State<AppState>) -> Levels {
     state.audio.levels()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioMeters {
+    levels: Levels,
+    tuner: TunerStatus,
+}
+
+/// Devuelve medidores y afinador en una sola llamada IPC para reducir el
+/// tráfico de la vista Guitarra.
+#[tauri::command]
+fn audio_meters(state: State<AppState>) -> AudioMeters {
+    AudioMeters {
+        levels: state.audio.levels(),
+        tuner: state.audio.tuner_status(),
+    }
+}
+
 #[tauri::command]
 fn set_audio_gains(state: State<AppState>, input_gain: f32, master_gain: f32) {
     state.audio.set_gains(input_gain, master_gain);
@@ -200,7 +221,10 @@ fn get_audio_info(state: State<AppState>, song_id: String) -> Result<Option<Audi
 }
 
 #[tauri::command]
-fn attach_audio(state: State<AppState>, request: Request<'_>) -> Result<AudioInfo, String> {
+async fn attach_audio(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<AudioInfo, String> {
     let headers = request.headers();
     let song_id = headers
         .get("x-song-id")
@@ -213,21 +237,29 @@ fn attach_audio(state: State<AppState>, request: Request<'_>) -> Result<AudioInf
         .map(percent_decode)
         .ok_or_else(|| "Falta la cabecera x-file-name.".to_string())?;
     let bytes = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.as_slice(),
+        InvokeBody::Raw(bytes) => bytes.to_vec(),
         InvokeBody::Json(_) => {
             return Err("Se esperaba el audio como cuerpo binario de la petición.".into())
         }
     };
     state.stems.reset(&song_id);
     state.audio.clear_stems();
-    state.library.attach_audio(&song_id, &file_name, bytes)
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        library.attach_audio(&song_id, &file_name, &bytes)
+    })
+    .await
+    .map_err(|e| format!("No se pudo vincular el audio: {e}"))?
 }
 
 #[tauri::command]
-fn remove_audio(state: State<AppState>, song_id: String) -> Result<(), String> {
+async fn remove_audio(state: State<'_, AppState>, song_id: String) -> Result<(), String> {
     state.stems.reset(&song_id);
     state.audio.clear_stems();
-    state.library.remove_audio(&song_id)
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || library.remove_audio(&song_id))
+        .await
+        .map_err(|e| format!("No se pudo quitar el audio: {e}"))?
 }
 
 #[tauri::command]
@@ -250,24 +282,35 @@ fn cancel_stem_separation(state: State<AppState>, song_id: String) {
 }
 
 #[tauri::command]
-fn clear_stems(state: State<AppState>, song_id: String) -> Result<(), String> {
+async fn clear_stems(state: State<'_, AppState>, song_id: String) -> Result<(), String> {
     state.audio.clear_stems();
-    state.stems.clear_stems(&song_id)
+    let stems = Arc::clone(&state.stems);
+    tauri::async_runtime::spawn_blocking(move || stems.clear_stems(&song_id))
+        .await
+        .map_err(|e| format!("No se pudieron borrar los stems: {e}"))?
 }
 
 #[tauri::command]
-fn load_song_stems(state: State<AppState>, song_id: String) -> Result<PlayerInfo, String> {
-    let stored = state
-        .library
-        .stem_set(&song_id)?
-        .ok_or_else(|| "Esta canción aún no tiene stems separados.".to_string())?;
-    let dir = state.library.data_dir().join(&stored.rel_dir);
-    let files: Vec<(String, PathBuf)> = stored
-        .stems
-        .iter()
-        .map(|s| (s.kind.clone(), dir.join(&s.file_name)))
-        .collect();
-    state.audio.load_stems(&files)
+async fn load_song_stems(
+    state: State<'_, AppState>,
+    song_id: String,
+) -> Result<PlayerInfo, String> {
+    let library = state.library.clone();
+    let audio = Arc::clone(&state.audio);
+    tauri::async_runtime::spawn_blocking(move || {
+        let stored = library
+            .stem_set(&song_id)?
+            .ok_or_else(|| "Esta canción aún no tiene stems separados.".to_string())?;
+        let dir = library.data_dir().join(&stored.rel_dir);
+        let files: Vec<(String, PathBuf)> = stored
+            .stems
+            .iter()
+            .map(|s| (s.kind.clone(), dir.join(&s.file_name)))
+            .collect();
+        audio.load_stems(&files)
+    })
+    .await
+    .map_err(|e| format!("No se pudieron cargar los stems: {e}"))?
 }
 
 #[tauri::command]
@@ -288,6 +331,13 @@ fn pause_stems(state: State<AppState>) {
 #[tauri::command]
 fn stop_stems(state: State<AppState>) {
     state.audio.stop_stems();
+}
+
+/// Detiene la reproducción y libera de la RAM los stems/synth cargados,
+/// sin borrar archivos ni registros de la biblioteca.
+#[tauri::command]
+fn unload_player(state: State<AppState>) {
+    state.audio.clear_stems();
 }
 
 #[tauri::command]
@@ -394,15 +444,16 @@ async fn render_tab_synth(
         .join(format!("track-{track}.wav"));
     let out_wav_clone = out_wav.clone();
     let sf_clone = soundfont;
-    let render = tauri::async_runtime::spawn_blocking(move || {
-        mgh_core::synth::render_midi_to_wav(&bytes, &sf_clone, &out_wav_clone, 44100)
+    let audio = Arc::clone(&state.audio);
+    let render = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let render =
+            mgh_core::synth::render_midi_to_wav(&bytes, &sf_clone, &out_wav_clone, 44100)?;
+        audio.reset_stem_mix();
+        audio.load_stems(&[("instrumental".to_string(), out_wav_clone)])?;
+        Ok(render)
     })
     .await
     .map_err(|e| format!("La síntesis nativa falló: {e}"))??;
-    state.audio.reset_stem_mix();
-    state
-        .audio
-        .load_stems(&[("instrumental".to_string(), out_wav)])?;
     Ok(TabSynthInfo {
         duration_ms: render.duration_ms,
         frames: render.frames,
@@ -451,7 +502,7 @@ fn worker_status(app: tauri::AppHandle) -> WorkerStatus {
     }
 }
 
-fn model_upload_parts<'a>(request: &'a Request<'_>) -> Result<(String, String, &'a [u8]), String> {
+fn model_upload_parts(request: &Request<'_>) -> Result<(String, String, Vec<u8>), String> {
     let headers = request.headers();
     let node_id = headers
         .get("x-node-id")
@@ -464,7 +515,7 @@ fn model_upload_parts<'a>(request: &'a Request<'_>) -> Result<(String, String, &
         .map(percent_decode)
         .ok_or_else(|| "Falta la cabecera x-file-name.".to_string())?;
     let bytes = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.as_slice(),
+        InvokeBody::Raw(bytes) => bytes.to_vec(),
         InvokeBody::Json(_) => {
             return Err("Se esperaba el modelo como cuerpo binario de la petición.".into())
         }
@@ -473,23 +524,37 @@ fn model_upload_parts<'a>(request: &'a Request<'_>) -> Result<(String, String, &
 }
 
 #[tauri::command]
-fn load_fx_nam(state: State<AppState>, request: Request<'_>) -> Result<LoadedExtra, String> {
+async fn load_fx_nam(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<LoadedExtra, String> {
     let (node_id, file_name, bytes) = model_upload_parts(&request)?;
-    let info = state.audio.load_nam_model(&node_id, &file_name, bytes)?;
-    state
-        .library
-        .save_fx_model(&node_id, "nam", &file_name, bytes)?;
-    Ok(info)
+    let audio = Arc::clone(&state.audio);
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = audio.load_nam_model(&node_id, &file_name, &bytes)?;
+        library.save_fx_model(&node_id, "nam", &file_name, &bytes)?;
+        Ok(info)
+    })
+    .await
+    .map_err(|e| format!("No se pudo cargar el modelo NAM: {e}"))?
 }
 
 #[tauri::command]
-fn load_fx_ir(state: State<AppState>, request: Request<'_>) -> Result<LoadedExtra, String> {
+async fn load_fx_ir(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<LoadedExtra, String> {
     let (node_id, file_name, bytes) = model_upload_parts(&request)?;
-    let info = state.audio.load_ir_model(&node_id, &file_name, bytes)?;
-    state
-        .library
-        .save_fx_model(&node_id, "ir", &file_name, bytes)?;
-    Ok(info)
+    let audio = Arc::clone(&state.audio);
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = audio.load_ir_model(&node_id, &file_name, &bytes)?;
+        library.save_fx_model(&node_id, "ir", &file_name, &bytes)?;
+        Ok(info)
+    })
+    .await
+    .map_err(|e| format!("No se pudo cargar la respuesta de impulso: {e}"))?
 }
 
 #[tauri::command]
@@ -513,9 +578,12 @@ fn list_fx_models(state: State<AppState>) -> Result<Vec<LoadedExtra>, String> {
 }
 
 #[tauri::command]
-fn remove_fx_model(state: State<AppState>, node_id: String) -> Result<(), String> {
+async fn remove_fx_model(state: State<'_, AppState>, node_id: String) -> Result<(), String> {
     state.audio.clear_fx_extra(&node_id)?;
-    state.library.remove_fx_model(&node_id)
+    let library = state.library.clone();
+    tauri::async_runtime::spawn_blocking(move || library.remove_fx_model(&node_id))
+        .await
+        .map_err(|e| format!("No se pudo borrar el modelo: {e}"))?
 }
 
 #[tauri::command]
@@ -584,7 +652,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let library = Library::new(data_dir)?;
-            let audio = AudioEngine::new();
+            let audio = Arc::new(AudioEngine::new());
             if let Ok(records) = library.list_fx_models() {
                 for rec in records {
                     if let Ok(Some((rec, bytes))) = library.read_fx_model(&rec.node_id) {
@@ -599,8 +667,10 @@ pub fn run() {
                     }
                 }
             }
-            let stems =
-                StemManager::new(library.clone(), resolve_worker_config(Some(app.handle())));
+            let stems = Arc::new(StemManager::new(
+                library.clone(),
+                resolve_worker_config(Some(app.handle())),
+            ));
             app.manage(AppState {
                 library,
                 audio,
@@ -619,6 +689,7 @@ pub fn run() {
             stop_audio,
             audio_status,
             audio_levels,
+            audio_meters,
             set_audio_gains,
             set_fx_chain,
             set_fx_param,
@@ -635,6 +706,7 @@ pub fn run() {
             play_stems,
             pause_stems,
             stop_stems,
+            unload_player,
             seek_stems,
             set_stem_gain,
             set_stem_mute,

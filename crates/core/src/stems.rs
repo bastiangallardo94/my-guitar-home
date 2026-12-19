@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -136,6 +136,7 @@ pub struct StemManager {
 
 impl StemManager {
     pub fn new(library: Library, config: StemConfig) -> Self {
+        cleanup_stale_staging(library.data_dir());
         Self {
             library,
             config,
@@ -481,6 +482,49 @@ impl StemManager {
     }
 }
 
+/// Elimina carpetas de trabajo `.work-*` que hayan quedado de un cierre inesperado.
+fn cleanup_stale_staging(data_dir: &Path) {
+    let Ok(songs) = fs::read_dir(data_dir.join("stems")) else {
+        return;
+    };
+    for song in songs.flatten() {
+        if !song.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(song.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(".work-")
+                && entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+impl Drop for StemManager {
+    fn drop(&mut self) {
+        // Si la app se cierra con una separación en curso, mata y recoge el
+        // worker para no dejar procesos Python huérfanos consumiendo CPU/GPU.
+        let slots: Vec<Arc<Mutex<Option<Child>>>> = self
+            .children
+            .lock()
+            .map(|map| map.values().cloned().collect())
+            .unwrap_or_default();
+        for slot in slots {
+            if let Ok(mut guard) = slot.lock() {
+                if let Some(child) = guard.as_mut() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+    }
+}
+
 fn swap_dir(staging: &std::path::Path, final_dir: &std::path::Path) -> Result<(), String> {
     if final_dir.exists() {
         fs::remove_dir_all(final_dir)
@@ -596,6 +640,20 @@ mod tests {
         manager.clear_stems(&song.id).expect("clear");
         assert_eq!(manager.status(&song.id).unwrap().status, "none");
         assert!(library.stem_set(&song.id).unwrap().is_none());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cleanup_stale_staging_removes_only_work_dirs() {
+        let dir = std::env::temp_dir().join(format!("mgh-staging-test-{}", uuid::Uuid::new_v4()));
+        let work = dir.join("stems").join("song1").join(".work-123");
+        let keep = dir.join("stems").join("song1").join("set-1");
+        fs::create_dir_all(&work).unwrap();
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(work.join("partial.wav"), b"x").unwrap();
+        cleanup_stale_staging(&dir);
+        assert!(!work.exists());
+        assert!(keep.exists());
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -829,6 +829,8 @@ impl Library {
         let _ = fs::remove_dir_all(&song_dir);
         let _ = fs::remove_dir_all(self.data_dir.join("audio").join(id));
         let _ = fs::remove_dir_all(self.data_dir.join("stems").join(id));
+        // La caché de audio sintetizado de la tab también pertenece a la canción.
+        let _ = fs::remove_dir_all(self.data_dir.join("synth").join(id));
         let _ = path;
         Ok(())
     }
@@ -1122,8 +1124,12 @@ mod tests {
         let data = lib.get_tab_data(&song.id).expect("get");
         assert_eq!(data.data, vec![1, 2, 3, 4]);
         assert_eq!(data.file_name, "mi_riff.gp5");
+        let synth_dir = dir.join("synth").join(&song.id);
+        fs::create_dir_all(&synth_dir).unwrap();
+        fs::write(synth_dir.join("track-0.wav"), b"fake").unwrap();
         lib.delete_song(&song.id).expect("delete");
         assert!(lib.list_songs().expect("list2").is_empty());
+        assert!(!synth_dir.exists());
         let _ = fs::remove_dir_all(dir);
     }
 

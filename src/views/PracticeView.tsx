@@ -451,10 +451,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     };
   }, [stemsKey, song.id]);
 
-  /* Al salir de la práctica se detiene la reproducción de stems y YouTube */
+  /* Al salir de la práctica se detiene la reproducción, se libera el audio
+     cargado en el motor y se destruye el reproductor de YouTube */
   useEffect(() => {
     return () => {
-      void api.stopStems().catch(() => undefined);
+      void api.unloadPlayer().catch(() => undefined);
       try {
         ytPlayerRef.current?.destroy?.();
       } catch {
@@ -863,7 +864,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             finishedPollsRef.current = 0;
           }
         }
-        timer = window.setTimeout(tick, 100);
+        timer = window.setTimeout(tick, ytStateRef.current === 1 ? 100 : 350);
       };
       void tick();
       return () => {
@@ -908,7 +909,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       } catch {
         /* sin conexión con el motor: se reintenta */
       }
-      if (!cancelled) timer = window.setTimeout(tick, 45);
+      // Mientras suena se refresca a 45 ms para mover el cursor; en pausa
+      // basta con 300 ms para detectar seeks y el final de pista.
+      const delay = playing ? (document.hidden ? 200 : 45) : 300;
+      if (!cancelled) timer = window.setTimeout(tick, delay);
     };
     void tick();
     return () => {
@@ -916,7 +920,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       if (timer) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alphaMode, stemsInfo, synthReady, synthDurationMs, ytReady]);
+  }, [alphaMode, stemsInfo, synthReady, synthDurationMs, ytReady, playing]);
 
   function selectTrack(idx: number) {
     if (synthBusy) return;
@@ -1209,9 +1213,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     if (src === effectiveSource) return;
     setSourceChoice(src);
     if (src === 'tab') {
-      void api.stopStems().catch(() => undefined);
+      void api.unloadPlayer().catch(() => undefined);
     } else if (src === 'youtube') {
-      void api.stopStems().catch(() => undefined);
+      void api.unloadPlayer().catch(() => undefined);
       clickEngine.stopAll();
       nextBeatRef.current = -1;
     } else {

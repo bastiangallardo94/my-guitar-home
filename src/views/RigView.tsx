@@ -170,26 +170,20 @@ export default function RigView({
       return;
     }
     const id = window.setInterval(async () => {
+      if (document.hidden) return;
       try {
-        const v = await api.audioLevels();
+        const m = await api.audioMeters();
         setLevels((prev) => ({
-          input: Math.max(v.input, prev.input * 0.8),
-          output: Math.max(v.output, prev.output * 0.8),
+          input: Math.max(m.levels.input, prev.input * 0.8),
+          output: Math.max(m.levels.output, prev.output * 0.8),
         }));
+        setTuner(m.tuner);
       } catch {
         /* noop */
       }
-    }, 70);
-    const tunerId = window.setInterval(async () => {
-      try {
-        setTuner(await api.tunerStatus());
-      } catch {
-        /* noop */
-      }
-    }, 160);
+    }, 100);
     return () => {
       window.clearInterval(id);
-      window.clearInterval(tunerId);
     };
   }, [running]);
 
