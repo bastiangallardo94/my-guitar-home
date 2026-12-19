@@ -4,3 +4,8 @@ members = ["src-tauri", "crates/core", "crates/audio-engine", "crates/dsp"]
 
 [profile.dev]
 incremental = true
+# El motor de audio y Signalsmith Stretch necesitan optimización también en desarrollo.
+opt-level = 2
+
+[profile.dev.package.signalsmith-stretch]
+opt-level = 3

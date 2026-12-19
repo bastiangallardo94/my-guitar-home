@@ -42,6 +42,7 @@ export const api = {
   setStemGain: (kind: string, gain: number) => invoke<void>('set_stem_gain', { kind, gain }),
   setStemMute: (kind: string, muted: boolean) => invoke<void>('set_stem_mute', { kind, muted }),
   setStemSolo: (kind: string, solo: boolean) => invoke<void>('set_stem_solo', { kind, solo }),
+  setStemSpeed: (speed: number) => invoke<void>('set_stem_speed', { speed }),
   appInfo: () => invoke<AppInfo>('app_info'),
   openExternal: (url: string) => openUrl(url),
 };

@@ -2,7 +2,7 @@
 //! Uso: cargo run -p mgh-audio --example engine_stems_smoke -- <carpeta-stems> [entrada] [salida]
 use mgh_audio::AudioEngine;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,18 +30,43 @@ fn main() {
         .start_processing(input, output, Some(1.0), Some(0.0))
         .expect("motor");
     engine.play_stems().expect("play");
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(500));
     let info = engine.player_info();
     println!(
         "Reproduciendo={} posición={:.1} ms / {:.0} ms",
         info.playing, info.position_ms, info.duration_ms
     );
     assert!(info.position_ms > 300.0, "la posición no avanzó: {info:?}");
-    engine.seek_stems(6000.0);
-    std::thread::sleep(Duration::from_millis(150));
+
+    // Mide la velocidad efectiva del transporte a 1×, 0.75× y 1.25×.
+    for (speed, expected) in [(1.0f32, 1.0f64), (0.75, 0.75), (1.25, 1.25)] {
+        engine.set_stem_speed(speed).expect("velocidad");
+        std::thread::sleep(Duration::from_millis(250));
+        let t0 = Instant::now();
+        let a = engine.player_info().position_ms;
+        std::thread::sleep(Duration::from_millis(900));
+        let b = engine.player_info().position_ms;
+        let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let ratio = (b - a) / wall_ms;
+        println!(
+            "Velocidad {speed:.2}×: avance {ratio:.3}× ({:.1} ms en {:.0} ms)",
+            b - a,
+            wall_ms
+        );
+        assert!(
+            (ratio - expected).abs() < 0.15,
+            "velocidad {speed}: avance {ratio} (esperado {expected})"
+        );
+    }
+
+    engine.seek_stems(1000.0);
+    std::thread::sleep(Duration::from_millis(200));
     let info = engine.player_info();
     println!("Tras seek: posición={:.1} ms", info.position_ms);
-    assert!(info.position_ms > 5800.0, "seek falló: {info:?}");
+    assert!(
+        (info.position_ms - 1000.0).abs() < 600.0,
+        "seek falló: {info:?}"
+    );
     engine.pause_stems();
     std::thread::sleep(Duration::from_millis(150));
     let info = engine.player_info();

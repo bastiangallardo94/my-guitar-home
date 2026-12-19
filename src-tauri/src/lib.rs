@@ -270,6 +270,11 @@ fn set_stem_solo(state: State<AppState>, kind: String, solo: bool) -> Result<(),
 }
 
 #[tauri::command]
+fn set_stem_speed(state: State<AppState>, speed: f32) -> Result<(), String> {
+    state.audio.set_stem_speed(speed)
+}
+
+#[tauri::command]
 fn app_info() -> serde_json::Value {
     serde_json::json!({
         "name": "My Guitar Home",
@@ -324,6 +329,7 @@ pub fn run() {
             set_stem_gain,
             set_stem_mute,
             set_stem_solo,
+            set_stem_speed,
             app_info
         ])
         .run(tauri::generate_context!())

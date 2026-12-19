@@ -67,6 +67,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const lastPlayerPosRef = useRef(-1);
   const lastPlayerPlayingRef = useRef<boolean | null>(null);
   const finishedPollsRef = useRef(0);
+  const speedRef = useRef(1);
 
   const [tracks, setTracks] = useState<ViewTrack[]>([]);
   const [trackIndex, setTrackIndex] = useState(0);
@@ -77,6 +78,10 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [duration, setDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [looping, setLooping] = useState(false);
+
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
 
   /* Audio y separación de stems */
   const [audio, setAudio] = useState<AudioInfo | null>(null);
@@ -173,6 +178,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         const nextMix = loadStoredMix(song.id, kinds);
         setMix(nextMix);
         void pushMixToEngine(nextMix, api.setStemGain, api.setStemMute, api.setStemSolo, kinds);
+        void api.setStemSpeed(speedRef.current).catch(() => undefined);
         setLoadingStems(false);
       })
       .catch((err) => {
@@ -273,7 +279,9 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
         if (effectiveSource === 'stems') attachExternalHandler();
 
         try {
-          at.playbackSpeed = effectiveSource === 'stems' ? 1 : speed;
+          // En modo Stems la velocidad la aplica el motor nativo (Signalsmith
+          // Stretch) y alphaTab usa su eje de tiempo normal (1×).
+          at.playbackSpeed = effectiveSource === 'stems' ? 1 : speedRef.current;
           at.isLooping = loopingRef.current;
         } catch {
           /* el reproductor aún no está listo */
@@ -407,8 +415,12 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   }
 
   function handleSpeed(value: number) {
-    if (effectiveSource === 'stems') return;
+    speedRef.current = value;
     setSpeed(value);
+    if (effectiveSource === 'stems') {
+      void api.setStemSpeed(value).catch((err) => onNotify(`No se pudo cambiar la velocidad: ${String(err)}`));
+      return;
+    }
     try {
       if (apiRef.current) apiRef.current.playbackSpeed = value;
     } catch {
@@ -445,7 +457,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     if (src === 'tab') {
       void api.stopStems().catch(() => undefined);
     } else {
-      setSpeed(1);
+      void api.setStemSpeed(speedRef.current).catch(() => undefined);
     }
   }
 
@@ -636,15 +648,14 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
                   min="0.5"
                   max="1.25"
                   step="0.05"
-                  value={effectiveSource === 'stems' ? 1 : speed}
-                  disabled={effectiveSource === 'stems'}
+                  value={speed}
                   onChange={(e) => handleSpeed(Number(e.target.value))}
                 />
-                <output>{effectiveSource === 'stems' ? '1.00×' : `${speed.toFixed(2)}×`}</output>
+                <output>{`${speed.toFixed(2)}×`}</output>
               </label>
               <span className="hint">
                 {effectiveSource === 'stems'
-                  ? 'Los stems suenan con el motor nativo; tu guitarra pasa por el pedalboard en la misma mezcla. El time-stretch sin cambiar el tono llegará después.'
+                  ? 'Velocidad con time-stretch (Signalsmith Stretch): cambia el tempo sin alterar el tono. Tu guitarra pasa por el pedalboard en la misma mezcla.'
                   : 'Puedes cambiar de pista para ver y escuchar solo ese instrumento de la tab.'}
               </span>
             </div>

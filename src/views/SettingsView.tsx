@@ -45,7 +45,7 @@ export default function SettingsView({ onNotify }: { onNotify: (message: string)
         <section className="card rig-card">
           <h2>Acerca de</h2>
           <p><strong>{info?.name ?? 'My Guitar Home'}</strong> {info?.version ?? ''} · Fase 1 (MVP en construcción)</p>
-          <p className="hint">Licencia {info?.license ?? 'GPL-3.0-or-later'}. Hecho con Tauri 2, React, alphaTab (MPL-2.0), CPAL y SQLite. Letra y render de tabs: alphaTab; síntesis de la práctica: alphaTab + SoundFont Sonivox incluido.</p>
+          <p className="hint">Licencia {info?.license ?? 'GPL-3.0-or-later'}. Hecho con Tauri 2, React, alphaTab (MPL-2.0), CPAL, SQLite y Signalsmith Stretch (MIT). Letra y render de tabs: alphaTab; síntesis de la práctica: alphaTab + SoundFont Sonivox incluido; separación de stems: Demucs v4 vía audio-separator (worker local).</p>
           <div className="rig-actions">
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void open('https://bastiangallardo94.github.io/my-guitar-home/')}>Ver prototipo de diseño ↗</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void open('https://github.com/bastiangallardo94/my-guitar-home')}>Repositorio ↗</button>

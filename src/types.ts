@@ -114,5 +114,6 @@ export interface PlayerInfo {
   positionMs: number;
   durationMs: number;
   sampleRate: number;
+  speed: number;
   stems: string[];
 }

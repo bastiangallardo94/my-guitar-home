@@ -8,7 +8,10 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, StreamConfig, SupportedStreamConfig};
 pub use mgh_dsp::FxNodeSpec;
 use mgh_dsp::{EffectKind, FxChain, PreparedNode};
-use player::{load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls, StemSet};
+use player::{
+    load_stem_set, stem_kind_index, PlayerCommand, PlayerRuntime, StemControls, StemSet,
+    MAX_RENDER_CHUNK,
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -56,6 +59,7 @@ pub struct PlayerInfo {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sample_rate: u32,
+    pub speed: f32,
     pub stems: Vec<String>,
 }
 
@@ -143,6 +147,7 @@ pub struct AudioEngine {
     player_cmd_tx: Mutex<Option<Producer<PlayerCommand>>>,
     player_recycle_rx: Mutex<Option<Consumer<Option<Arc<StemSet>>>>>,
     stem_controls: Arc<StemControls>,
+    stem_speed: Arc<AtomicU32>,
     player_pos_ms: Arc<AtomicU64>,
     player_playing: Arc<AtomicBool>,
 }
@@ -270,6 +275,7 @@ struct OutputPlayer {
     controls: Arc<StemControls>,
     playing: Arc<AtomicBool>,
     pos_ms: Arc<AtomicU64>,
+    mix_buf: Vec<f32>,
 }
 
 fn build_output_stream<T: OutSample + cpal::SizedSample>(
@@ -300,25 +306,38 @@ fn build_output_stream<T: OutSample + cpal::SizedSample>(
             }
             let g = f32::from_bits(gain.load(Ordering::Relaxed));
             let mut peak = 0f32;
-            for frame in data.chunks_mut(channels) {
-                let input = consumer.pop().unwrap_or(0.0);
-                let processed = chain.process(input);
-                let (song_l, song_r) = player.runtime.next_frame(&player.controls);
-                let left = ((processed + song_l) * g).clamp(-1.0, 1.0);
-                let right = ((processed + song_r) * g).clamp(-1.0, 1.0);
-                peak = peak.max(left.abs()).max(right.abs());
-                match channels {
-                    1 => {
-                        frame[0] = T::from_f32((left + right) * 0.5);
-                    }
-                    _ => {
-                        frame[0] = T::from_f32(left);
-                        frame[1] = T::from_f32(right);
-                        for sample in frame.iter_mut().skip(2) {
-                            *sample = T::from_f32(0.0);
+            let total_frames = data.len() / channels;
+            let mut frame_index = 0usize;
+            while frame_index < total_frames {
+                let chunk = (total_frames - frame_index).min(MAX_RENDER_CHUNK);
+                player.runtime.render_block(
+                    &player.controls,
+                    chunk,
+                    &mut player.mix_buf[..chunk * 2],
+                );
+                for i in 0..chunk {
+                    let input = consumer.pop().unwrap_or(0.0);
+                    let processed = chain.process(input);
+                    let song_l = player.mix_buf[i * 2];
+                    let song_r = player.mix_buf[i * 2 + 1];
+                    let left = ((processed + song_l) * g).clamp(-1.0, 1.0);
+                    let right = ((processed + song_r) * g).clamp(-1.0, 1.0);
+                    peak = peak.max(left.abs()).max(right.abs());
+                    let offset = (frame_index + i) * channels;
+                    match channels {
+                        1 => {
+                            data[offset] = T::from_f32((left + right) * 0.5);
+                        }
+                        _ => {
+                            data[offset] = T::from_f32(left);
+                            data[offset + 1] = T::from_f32(right);
+                            for sample in data[offset + 2..offset + channels].iter_mut() {
+                                *sample = T::from_f32(0.0);
+                            }
                         }
                     }
                 }
+                frame_index += chunk;
             }
             player
                 .playing
@@ -373,6 +392,7 @@ impl AudioEngine {
             player_cmd_tx: Mutex::new(None),
             player_recycle_rx: Mutex::new(None),
             stem_controls: Arc::new(StemControls::default()),
+            stem_speed: Arc::new(AtomicU32::new(1.0f32.to_bits())),
             player_pos_ms: Arc::new(AtomicU64::new(0f64.to_bits())),
             player_playing: Arc::new(AtomicBool::new(false)),
         }
@@ -499,6 +519,7 @@ impl AudioEngine {
             position_ms: f64::from_bits(self.player_pos_ms.load(Ordering::Relaxed)),
             duration_ms,
             sample_rate,
+            speed: f32::from_bits(self.stem_speed.load(Ordering::Relaxed)),
             stems,
         }
     }
@@ -552,6 +573,17 @@ impl AudioEngine {
     pub fn set_stem_solo(&self, kind: &str, solo: bool) -> Result<(), String> {
         let slot = stem_kind_index(kind).ok_or_else(|| format!("Stem desconocido: {kind}"))?;
         self.stem_controls.set_solo(slot, solo);
+        Ok(())
+    }
+
+    /// Cambia la velocidad de reproducción de los stems sin alterar el tono
+    /// (Signalsmith Stretch), entre 0.5× y 1.5×.
+    pub fn set_stem_speed(&self, speed: f32) -> Result<(), String> {
+        if !speed.is_finite() {
+            return Err("Velocidad inválida.".into());
+        }
+        let clamped = speed.clamp(0.5, 1.5);
+        self.stem_speed.store(clamped.to_bits(), Ordering::Relaxed);
         Ok(())
     }
 
@@ -729,6 +761,7 @@ impl AudioEngine {
         let (player_recycle_tx, player_recycle_rx) = RingBuffer::<Option<Arc<StemSet>>>::new(8);
         let initial_stems = self.player_set.lock().ok().and_then(|g| g.clone());
         let stem_controls = Arc::clone(&self.stem_controls);
+        let stem_speed = Arc::clone(&self.stem_speed);
         let player_playing = Arc::clone(&self.player_playing);
         let player_pos_ms = Arc::clone(&self.player_pos_ms);
 
@@ -771,12 +804,17 @@ impl AudioEngine {
                     let initial_chain = FxChain::new(prepared, sr);
                     let (audio_tx, audio_rx) = RingBuffer::<f32>::new(8192);
                     let output_player = OutputPlayer {
-                        runtime: PlayerRuntime::new(initial_stems, in_rate),
+                        runtime: PlayerRuntime::new(
+                            initial_stems,
+                            in_rate,
+                            Arc::clone(&stem_speed),
+                        ),
                         cmd_rx: player_cmd_rx,
                         recycle_tx: player_recycle_tx,
                         controls: Arc::clone(&stem_controls),
                         playing: Arc::clone(&player_playing),
                         pos_ms: Arc::clone(&player_pos_ms),
+                        mix_buf: vec![0.0; MAX_RENDER_CHUNK * 2],
                     };
 
                     let input_stream = match in_format {
