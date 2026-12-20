@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>Práctica · Modo Enfoque · My Guitar Home</title>
 <style>
 @font-face{font-family:"Inter";src:url("fonts/inter-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
@@ -73,7 +74,12 @@ button{cursor:pointer}
 .youtube-card{font-size:.76rem;color:var(--text-2)}
 
 /* Tablatura mock */
-.tab-system{margin-bottom:24px}
+.tab-system{margin-bottom:24px;position:relative}
+.sys-cursor-bar{position:absolute;top:29px;bottom:6px;left:calc(56px + (100% - 64px) * (var(--bar,0) / 4));width:calc((100% - 64px) / 4);background:rgba(242,194,48,.24);border-left:2px solid rgba(201,81,31,.7);opacity:0;pointer-events:none;z-index:1}
+.sys-cursor-beat{position:absolute;top:29px;bottom:6px;left:calc(56px + (100% - 64px) * ((var(--bar,0) + var(--beat,0)) / 4));width:3px;border-radius:2px;background:var(--slider);box-shadow:0 0 0 1px rgba(23,20,17,.35),0 0 10px rgba(201,81,31,.55);opacity:0;pointer-events:none;z-index:2}
+.tab-system.is-active .sys-cursor-bar,.tab-system.is-active .sys-cursor-beat{opacity:1}
+.tab-system.is-active .sys-meta .sys-section{background:var(--accent);color:var(--ink);border:1.5px solid var(--ink);border-radius:4px;padding:1px 5px}
+.bar-beat-chip{display:inline-flex;align-items:center;padding:1px 8px;border:1.5px solid var(--border-strong);border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-family:var(--mono);font-size:.62rem;font-weight:700;letter-spacing:.04em;white-space:nowrap}
 .system-meta{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-family:var(--mono);font-size:.64rem;color:var(--text-3);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .system-meta .bar{background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:2px 6px;color:var(--text-2)}
 .tab{font-family:var(--mono);font-size:clamp(.7rem,1.08vw,.98rem);line-height:1.7;font-weight:600;color:var(--text);white-space:pre;overflow:hidden}
@@ -120,34 +126,43 @@ body.mode-focus .transport .tools-row{display:none}
 /* HUD flotante */
 .focus-only{display:none!important}
 body.mode-focus .focus-only{display:flex!important}
-.hud-song{position:fixed;top:16px;left:20px;z-index:40;align-items:center;gap:10px;padding:8px 12px 8px 9px;border:2px solid var(--border-strong);border-radius:12px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:3px 3px 0 var(--hard)}
-.cover{width:38px;height:38px;border-radius:8px;border:1.5px solid var(--border-strong);background:linear-gradient(135deg,var(--accent),var(--slider));display:grid;place-items:center;font-family:var(--display);font-size:.9rem;color:var(--ink)}
+.hud-song,.hud-view{background:var(--surface);background-image:radial-gradient(circle at 1px 1px,rgba(29,26,22,.06) 1px,transparent 1.4px);background-size:8px 8px;box-shadow:4px 4px 0 var(--hard)}
+.hud-song{position:fixed;top:14px;left:18px;z-index:40;align-items:center;gap:9px;padding:8px 11px 8px 9px;border:2px solid var(--border-strong);border-radius:12px}
+.cover{width:38px;height:38px;border-radius:9px;border:2px solid var(--border-strong);background:linear-gradient(135deg,var(--accent),var(--slider));display:grid;place-items:center;font-family:var(--display);font-size:.9rem;color:var(--ink);box-shadow:2px 2px 0 var(--hard)}
 .hud-song strong{display:block;font-family:var(--serif);font-size:.92rem;line-height:1.1}
 .hud-song small{display:block;font-size:.68rem;color:var(--text-2);margin-top:2px}
-.track-chip{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:999px;padding:3px 8px;font-weight:700;font-size:.64rem;margin-left:4px;white-space:nowrap}
-.hud-view{position:fixed;top:16px;right:20px;z-index:40;align-items:center;gap:6px;padding:7px;border:2px solid var(--border-strong);border-radius:12px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:3px 3px 0 var(--hard)}
-.hud-btn{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:8px;height:34px;padding:0 10px;font-weight:800;font-size:.72rem;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.hud-btn:hover{background:var(--accent-soft)}
-.hud-btn.active{background:var(--accent)}
-.hud-btn.icon-only{width:34px;padding:0;justify-content:center}
-.zoom-val{font-family:var(--mono);font-size:.68rem;font-weight:700;min-width:42px;text-align:center}
+.track-chip{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:999px;padding:3px 9px;font-family:var(--mono);font-weight:700;font-size:.58rem;letter-spacing:.04em;text-transform:uppercase;margin-left:4px;white-space:nowrap;box-shadow:1.5px 1.5px 0 rgba(29,26,22,.22);color:var(--ink)}
+.hud-view{position:fixed;top:14px;right:18px;z-index:40;align-items:center;gap:5px;padding:6px;border:2px solid var(--border-strong);border-radius:12px}
+.hud-btn{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:7px;height:32px;padding:0 10px;font-family:var(--mono);font-weight:700;font-size:.6rem;letter-spacing:.04em;text-transform:uppercase;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;box-shadow:1.5px 1.5px 0 rgba(29,26,22,.22);color:var(--ink);transition:background .12s ease,transform .12s ease,box-shadow .12s ease}
+.hud-btn:hover{background:var(--accent-soft);transform:translate(-1px,-1px);box-shadow:2px 2px 0 rgba(29,26,22,.28)}
+.hud-btn:active{transform:translate(1px,1px);box-shadow:none}
+.hud-btn.active{background:var(--accent);border-color:var(--ink);box-shadow:2px 2px 0 var(--hard)}
+.hud-btn.icon-only{width:32px;padding:0}
+.zoom-val{font-family:var(--mono);font-size:.64rem;font-weight:700;min-width:44px;text-align:center}
 
 /* Botones flotantes acción */
-.fab-rail{position:fixed;right:22px;bottom:24px;z-index:42;flex-direction:row;gap:8px;align-items:center}
-.fab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:64px;height:62px;border:2px solid var(--border-strong);border-radius:12px;background:var(--surface);box-shadow:3px 3px 0 var(--hard);font-size:.61rem;font-weight:800;line-height:1.05;color:var(--ink)}
-.fab .ic{font-size:1.02rem}
-.fab:hover,.fab.active{background:var(--accent-soft);transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--hard)}
-.fab.active{background:var(--accent)}
-.fab kbd{position:absolute;top:-9px;right:-5px;background:var(--ink);color:var(--surface);border-radius:4px;padding:1px 4px;font-family:var(--mono);font-size:.52rem;border:1px solid var(--surface)}
+.fab-rail{position:fixed;right:16px;bottom:98px;z-index:42;display:flex;flex-direction:column;gap:3px;align-items:stretch;padding:7px 6px 6px;border:2px solid var(--border-strong);border-radius:14px;background:var(--surface);background-image:radial-gradient(circle at 1px 1px,rgba(29,26,22,.06) 1px,transparent 1.4px);background-size:7px 7px;box-shadow:4px 4px 0 var(--hard)}
+.fab-rail::before{content:"";position:absolute;top:-9px;left:50%;width:34px;height:11px;transform:translateX(-50%) rotate(-1.8deg);background:var(--accent);border:1.5px solid var(--ink);box-shadow:1.5px 1.5px 0 rgba(29,26,22,.25);pointer-events:none}
+.fab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:78px;min-height:55px;padding:5px 4px 4px;border:2px solid transparent;border-radius:10px;background:transparent;font-family:var(--mono);font-size:.5rem;font-weight:700;letter-spacing:.02em;line-height:1.05;text-transform:uppercase;color:var(--ink);transition:background .12s ease,transform .12s ease,box-shadow .12s ease,border-color .12s ease}
+.fab .ic-box{width:38px;height:29px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:8px;background:var(--surface-2);color:var(--ink);box-shadow:1.5px 1.5px 0 rgba(29,26,22,.28);transition:background .12s ease}
+.fab .ic-box svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.fab[data-fab="pedalboard"] .ic-box{background:var(--accent)}
+.fab:hover{background:var(--surface-2);border-color:var(--border-strong);transform:translate(-1px,-1px);box-shadow:2px 2px 0 var(--hard)}
+.fab:hover .ic-box{background:var(--accent-soft)}
+.fab[data-fab="pedalboard"]:hover .ic-box{background:var(--accent)}
+.fab:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
+.fab.active{background:var(--accent-soft);border-color:var(--ink);box-shadow:2px 2px 0 var(--hard)}
+.fab.active .ic-box{background:var(--accent)}
 
 /* Paneles flotantes */
-.panel{position:fixed;right:22px;bottom:98px;z-index:50;width:min(400px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 180px));overflow:auto;border:2px solid var(--border-strong);border-radius:14px;background:var(--surface);box-shadow:5px 5px 0 var(--hard),0 20px 50px rgba(23,20,17,.2);padding:14px;display:none}
+.panel{position:fixed;right:118px;bottom:140px;z-index:50;width:min(390px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 220px));overflow:auto;border:2px solid var(--border-strong);border-radius:14px;background:var(--surface);background-image:radial-gradient(circle at 1px 1px,rgba(29,26,22,.055) 1px,transparent 1.4px);background-size:8px 8px;box-shadow:5px 5px 0 var(--hard),0 16px 40px rgba(23,20,17,.2);padding:14px;display:none}
 .panel.open{display:block;animation:pop .12s ease-out}
 @keyframes pop{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
-.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;padding-bottom:8px;border-bottom:1.5px dashed var(--border)}
 .panel-head h2{font-family:var(--display);font-weight:400;font-size:1.25rem;text-transform:uppercase;margin:0}
 .panel-head p{margin:2px 0 0;font-size:.71rem;color:var(--text-2)}
-.panel-close{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:7px;width:28px;height:28px;font-weight:900}
+.panel-close{border:1.5px solid var(--border-strong);background:var(--surface-2);border-radius:7px;width:28px;height:28px;font-weight:900;box-shadow:1.5px 1.5px 0 rgba(29,26,22,.25)}
+.panel-close:hover{background:var(--accent-soft)}
 .panel .preset-row select{flex:1;min-width:0;border:1.5px solid var(--border-strong);border-radius:7px;padding:5px 7px;background:var(--surface);font-size:.74rem;font-weight:700}
 .chain-list{display:flex;flex-direction:column;gap:5px;margin:10px 0}
 .chain-item{display:flex;align-items:center;gap:8px;border:1.5px solid var(--border-strong);border-radius:8px;padding:6px 8px;background:var(--surface-2);font-size:.74rem;font-weight:700}
@@ -165,6 +180,7 @@ body.mode-focus .focus-only{display:flex!important}
 .shortcut-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:.73rem;align-items:center}
 .shortcut-grid kbd{font-family:var(--mono);font-size:.65rem;background:var(--surface-2);border:1.5px solid var(--border-strong);border-radius:5px;padding:2px 5px;justify-self:start;font-weight:700;white-space:nowrap}
 .hint{font-size:.7rem;color:var(--text-2);line-height:1.4}
+.mini-ic{width:15px;height:15px;display:inline-block;vertical-align:-3px;margin-right:5px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .src-toggle{display:flex;gap:6px;margin-bottom:8px}
 .src-toggle .mini{width:auto;padding:0 9px;height:28px}
 .stem-row .note{font-size:.64rem;color:var(--text-3);margin-left:auto}
@@ -175,12 +191,15 @@ body:not(.mode-focus) .dock-note{display:none}
 
 @media (max-width:1100px){
   body.mode-focus .transport{width:calc(100vw - 32px);bottom:94px}
-  body.mode-focus .fab-rail{left:50%;right:auto;transform:translateX(-50%);bottom:18px}
+  body.mode-focus .fab-rail{left:50%;right:auto;transform:translateX(-50%);bottom:18px;flex-direction:row;align-items:center}
+  .panel{right:16px;bottom:172px}
+  .fab-rail::before{display:none}
   body.mode-focus .tab-scroll{padding:76px 28px 256px}
   .side{display:none}
 }
 @media (max-width:760px){
-  .fab{width:54px;height:52px;font-size:.55rem}
+  .fab{width:58px;min-height:50px;font-size:.48rem}
+  .fab .ic-box{width:32px;height:26px}
   .hud-song .track-chip{display:none}
   body.mode-focus .transport{padding:8px 10px}
   .speed{display:none}
@@ -190,6 +209,16 @@ body:not(.mode-focus) .dock-note{display:none}
 </style>
 </head>
 <body class="mode-focus">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="ic-pedalboard" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/><path d="M8 15.5h4M16 15.5h.01M12 4v3"/></symbol>
+  <symbol id="ic-tools" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/><path d="M4 12h16" opacity=".35"/></symbol>
+  <symbol id="ic-mix" viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.7" y="8" width="4.6" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="9.7" y="13" width="4.6" height="3.2" rx="1" fill="currentColor" stroke="none"/><rect x="15.7" y="6.5" width="4.6" height="3.2" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-source" viewBox="0 0 24 24"><path d="M4 12h2l1.6-5 2.6 10 2.2-8 1.8 5 1.4-3H20"/><circle cx="19" cy="6" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-shortcuts" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 13h.01M10.5 13h.01M14 13h.01M17.5 13h.01M8 15.5h8"/></symbol>
+  <symbol id="ic-metronome" viewBox="0 0 24 24"><path d="M9.5 3.5h5L19 20.5H5L9.5 3.5Z"/><path d="m12 16.5 4-9.5M7 17.5h10"/></symbol>
+  <symbol id="ic-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9 3.5h6M12 3.5V6"/></symbol>
+  <symbol id="ic-trend" viewBox="0 0 24 24"><path d="M4 17 9.5 11l4 3.5L20 6.5"/><path d="M15.5 6.5H20V11"/></symbol>
+</svg>
 <div class="screen">
   <!-- Cromo vista normal -->
   <div class="appbar normal-only">
@@ -198,6 +227,7 @@ body:not(.mode-focus) .dock-note{display:none}
       <button>Buscar</button><button>Biblioteca</button><button class="on">Práctica</button><button>Guitarra</button>
     </nav>
     <span class="spacer"></span>
+    <a class="hud-btn" href="prototipo.html#practica" style="text-decoration:none;margin-left:auto" title="Volver al prototipo completo">← Prototipo</a>
     <span class="top-chip">● Motor activo · 48 kHz</span>
     <button class="hud-btn icon-only" title="Ajustes">⚙</button>
   </div>
@@ -210,8 +240,8 @@ body:not(.mode-focus) .dock-note{display:none}
       <div class="hint">Los Autopistas · tab .gp5 · stems separados en este equipo</div>
     </div>
     <div class="normal-actions">
-      <button class="btn" onclick="openPanel('pedalboard')">🎛 Pedalboard rápido</button>
-      <button class="btn primary" onclick="toggleFocus()">⛶ Pantalla completa</button>
+      <button class="btn" onclick="openPanel('pedalboard')"><svg class="mini-ic" aria-hidden="true"><use href="#ic-pedalboard"/></svg>Pedalboard rápido</button>
+      <button class="btn primary" onclick="toggleFocus()"><span aria-hidden="true">⛶</span> Pantalla completa</button>
     </div>
   </header>
 
@@ -261,6 +291,7 @@ body:not(.mode-focus) .dock-note{display:none}
           <div class="seek-wrap">
             <div class="time-row">
               <span><strong id="timeNow">00:12</strong> / 02:34 <span class="dock-note" style="margin-left:8px">Stems · motor nativo</span></span>
+              <span class="bar-beat-chip" id="focusBarBeat">Compás 5 · Tiempo 1/4</span>
               <span>94 BPM</span>
             </div>
             <div class="seek-line" title="Arrastra A/B; clic para buscar" onclick="seekClick(event)">
@@ -314,11 +345,11 @@ body:not(.mode-focus) .dock-note{display:none}
 
   <!-- Botones flotantes -->
   <div class="fab-rail focus-only" role="group" aria-label="Paneles flotantes">
-    <button class="fab" data-fab="pedalboard" onclick="togglePanel('pedalboard')" title="Pedalboard flotante"><span class="ic">🎛</span>Pedalboard</button>
-    <button class="fab" data-fab="tools" onclick="togglePanel('tools')" title="Herramientas de práctica"><span class="ic">🛠</span>Herramientas</button>
-    <button class="fab" data-fab="mix" onclick="togglePanel('mix')" title="Mezcla y stems"><span class="ic">🎚</span>Mezcla</button>
-    <button class="fab" data-fab="source" onclick="togglePanel('source')" title="Fuente y vídeo"><span class="ic">♪</span>Fuente</button>
-    <button class="fab" data-fab="shortcuts" onclick="togglePanel('shortcuts')" title="Atajos de teclado (?)"><span class="ic">?</span>Atajos</button>
+    <button class="fab" data-fab="pedalboard" onclick="togglePanel('pedalboard')" title="Pedalboard flotante" aria-label="Abrir pedalboard rápido"><span class="ic-box" aria-hidden="true"><svg><use href="#ic-pedalboard"/></svg></span>Pedalboard</button>
+    <button class="fab" data-fab="tools" onclick="togglePanel('tools')" title="Herramientas de práctica" aria-label="Herramientas de práctica"><span class="ic-box" aria-hidden="true"><svg><use href="#ic-tools"/></svg></span>Herramientas</button>
+    <button class="fab" data-fab="mix" onclick="togglePanel('mix')" title="Mezcla y stems" aria-label="Mezcla y stems"><span class="ic-box" aria-hidden="true"><svg><use href="#ic-mix"/></svg></span>Mezcla</button>
+    <button class="fab" data-fab="source" onclick="togglePanel('source')" title="Fuente y vídeo" aria-label="Fuente y vídeo"><span class="ic-box" aria-hidden="true"><svg><use href="#ic-source"/></svg></span>Fuente</button>
+    <button class="fab" data-fab="shortcuts" onclick="togglePanel('shortcuts')" title="Atajos de teclado (?)" aria-label="Atajos de teclado"><span class="ic-box" aria-hidden="true"><svg><use href="#ic-shortcuts"/></svg></span>Atajos</button>
   </div>
 
   <!-- Paneles flotantes -->
@@ -354,9 +385,9 @@ body:not(.mode-focus) .dock-note{display:none}
       <div><h2>Herramientas</h2><p>Bucle, metrónomo, count-in y trainer</p></div>
       <button class="panel-close" onclick="closePanels()" aria-label="Cerrar">✕</button>
     </div>
-    <div class="toggle-line"><span>🥁 Metrónomo <kbd>N</kbd></span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
-    <div class="toggle-line"><span>⏱ Count-in <kbd>C</kbd></span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
-    <div class="toggle-line"><span>📈 Speed trainer</span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span><svg class="mini-ic" aria-hidden="true"><use href="#ic-metronome"/></svg>Metrónomo <kbd>N</kbd></span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span><svg class="mini-ic" aria-hidden="true"><use href="#ic-timer"/></svg>Count-in <kbd>C</kbd></span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+    <div class="toggle-line"><span><svg class="mini-ic" aria-hidden="true"><use href="#ic-trend"/></svg>Speed trainer</span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
     <div class="hint" style="margin:6px 0 10px">Sube automáticamente de 0.80× a 1.00× en pasos de 0.05× cada 20 s.</div>
     <div class="panel-foot"><span>Bucle A–B: 00:12 → 00:47</span><button class="btn" onclick="openPanel('shortcuts')">Ver atajos (?)</button></div>
   </section>
@@ -424,6 +455,8 @@ body:not(.mode-focus) .dock-note{display:none}
       <kbd>[ / ]</kbd><span>Marcar punto A / B</span>
       <kbd>Backspace</kbd><span>Volver al inicio del bucle</span>
       <kbd>← / →</kbd><span>Mover cursor ±1 beat</span>
+      <kbd>, / .</kbd><span>Mover cursor ±1 compás</span>
+      <kbd>Doble clic</kbd><span>Reproducir desde ese beat</span>
       <kbd>Shift + ←/→</kbd><span>Mover límite A/B del bucle</span>
       <kbd>S</kbd><span>Ciclar velocidad 0.5 → 1.25×</span>
       <kbd>+ / −</kbd><span>Velocidad ±0.05×</span>
@@ -474,7 +507,10 @@ function renderTab() {
     <div class="tab-system">
       <div class="system-meta"><span>${s.label}</span><span class="bar">E standard · 94 BPM</span></div>
       <div class="tab">${s.rows.map((r, i) => `${i === 0 ? '  ' : ''}${r[0]} ${r[1]}`).join('\n')}</div>
+      <span class="sys-cursor-bar" aria-hidden="true"></span>
+      <span class="sys-cursor-beat" aria-hidden="true"></span>
     </div>`).join('');
+  updateFocusCursor();
 }
 renderTab();
 
@@ -503,6 +539,28 @@ function togglePlay() {
     }, 100);
   }
 }
+function updateFocusCursor() {
+  const systems = Array.from(document.querySelectorAll('.tab-system'));
+  if (!systems.length) return;
+  const bpm = 94;
+  const barDur = (4 * 60) / bpm;
+  const cycleBars = systems.length * 4;
+  const globalBar = Math.floor(state.time / barDur) + 1;
+  const barInCycle = Math.floor(state.time / barDur) % cycleBars;
+  const sysIndex = Math.floor(barInCycle / 4);
+  const bar = barInCycle % 4;
+  const beatExact = (state.time / (60 / bpm)) % 4;
+  const beatInBar = Math.floor(beatExact) + 1;
+  systems.forEach((el, i) => {
+    el.classList.toggle('is-active', i === sysIndex);
+    if (i === sysIndex) {
+      el.style.setProperty('--bar', String(bar));
+      el.style.setProperty('--beat', String(beatExact / 4));
+    }
+  });
+  const chip = document.getElementById('focusBarBeat');
+  if (chip) chip.textContent = `Compás ${Math.min(globalBar, 60)} · Tiempo ${beatInBar}/4`;
+}
 function updateTime() {
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const now = fmt(state.time);
@@ -511,6 +569,7 @@ function updateTime() {
   const pct = Math.max(0, Math.min(100, (state.time / 154) * 100));
   document.getElementById('seekFill').style.width = pct + '%';
   document.getElementById('seekKnob').style.left = pct + '%';
+  updateFocusCursor();
 }
 function seekClick(e) {
   const rect = e.currentTarget.getBoundingClientRect();
@@ -585,11 +644,27 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '+') { changeSpeed(0.05); return; }
   if (e.key === '-') { changeSpeed(-0.05); return; }
   if (e.key === 'Backspace') { e.preventDefault(); toast('Volver al inicio del bucle'); return; }
+  if (e.key === ',' || e.key === '.') {
+    e.preventDefault();
+    const barDur = (4 * 60) / 94;
+    state.time = Math.max(0, Math.min(154, state.time + (e.key === '.' ? barDur : -barDur)));
+    updateTime();
+    return;
+  }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     state.time = Math.max(0, Math.min(154, state.time + (e.key === 'ArrowRight' ? 0.5 : -0.5) * state.speed));
     updateTime();
   }
+});
+tabScroll.addEventListener('dblclick', (e) => {
+  const system = e.target.closest('.tab-system');
+  if (!system) return;
+  const idx = Array.from(document.querySelectorAll('.tab-system')).indexOf(system);
+  state.time = idx * 4 * (4 * 60) / 94;
+  updateTime();
+  if (!state.playing) togglePlay();
+  toast(`Reproduciendo desde el compás ${idx * 4 + 1}`);
 });
 updateTime();
 </script>

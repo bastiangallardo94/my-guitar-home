@@ -2,6 +2,8 @@
 
 > **Estado:** implementado (validado por el usuario). Mockup visual: [`design/practica-enfoque.html`](../design/practica-enfoque.html).
 > Decisiones validadas: botón **«Pantalla completa»**, pedalboard en **modal centrado**, botones flotantes **siempre visibles**, atajos de teclado incluidos, sin editor/revisiones y doble clic en beat para una fase posterior.
+>
+> **Actualización (dic 2026):** el cursor visible, el auto-scroll, el compás/tiempo actual, el doble clic en beat y el rediseño de los botones flotantes ya están implementados; ver [`12-reproductor-songsterr.md`](12-reproductor-songsterr.md).
 
 ## 1. Objetivo y alcance
 

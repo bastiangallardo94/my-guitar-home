@@ -19,6 +19,8 @@ import {
 } from '../lib/rig';
 import { loadAudioPrefs, storeAudioPrefsSoon } from '../lib/audioPrefs';
 import PresetsModal from '../components/PresetsModal';
+import AmpLibraryModal from '../components/AmpLibraryModal';
+import { fetchAmpAsset, type AmpLibraryItem } from '../lib/ampLibrary';
 import {
   allPresetOptions,
   assignPresetToSong,
@@ -77,6 +79,9 @@ export default function RigView({
   const [theme, setTheme] = useState<PedalThemeId>(initialRig.theme);
   const [userPresets, setUserPresets] = useState<UserRigPreset[]>(initialUserPresets);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [ampLibOpen, setAmpLibOpen] = useState(false);
+  const [ampBusyId, setAmpBusyId] = useState<string | null>(null);
+  const [ampLibError, setAmpLibError] = useState('');
   const [assignedName, setAssignedName] = useState<string | null>(() =>
     currentSong ? presetForSong(currentSong.id) : null,
   );
@@ -413,6 +418,61 @@ export default function RigView({
     }
   }
 
+  async function applyAmpLibraryItem(item: AmpLibraryItem) {
+    if (ampBusyId) return;
+    setAmpBusyId(item.id);
+    setAmpLibError('');
+    try {
+      const [ampBytes, irBytes] = await Promise.all([fetchAmpAsset(item.amp), fetchAmpAsset(item.ir)]);
+      let ampNode = (selected?.type === 'nam' ? selected : undefined) ?? nodes.find((n) => n.type === 'nam');
+      let irNode = (selected?.type === 'ir' ? selected : undefined) ?? nodes.find((n) => n.type === 'ir');
+      // Al cargar un ampli + IR de la biblioteca, evita apilar el Amp/Cab
+      // genéricos (se desactivan, sin borrarlos por si el usuario los quiere).
+      let next = nodes.map((n) =>
+        n.type === 'amp' || n.type === 'cab' ? { ...n, enabled: false } : n,
+      );
+      const added: RigNode[] = [];
+      if (!ampNode) {
+        ampNode = makeNode('nam');
+        added.push(ampNode);
+      }
+      if (!irNode) {
+        irNode = makeNode('ir');
+        added.push(irNode);
+      }
+      if (added.length > 0) {
+        const ambient = new Set(['delay', 'reverb', 'chorus', 'phaser', 'flanger', 'tremolo']);
+        let insertAt = next.findIndex((n) => ambient.has(n.type));
+        if (insertAt < 0) insertAt = next.length;
+        next = [...next.slice(0, insertAt), ...added, ...next.slice(insertAt)];
+      }
+      const nextWithEnabled = next.map((n) => {
+        if (n.id === ampNode!.id) {
+          return { ...n, enabled: true, params: { ...n.params, input: 0, level: item.levelDb ?? 0, mix: 100 } };
+        }
+        if (n.id === irNode!.id) {
+          return { ...n, enabled: true, params: { ...n.params, mix: 100, level: 0 } };
+        }
+        return n;
+      });
+      setNodes(nextWithEnabled);
+      setPresetName('Personalizado');
+      setSelectedId(ampNode.id);
+      await api.setFxChain(toFxSpecs(nextWithEnabled));
+      const [ampInfo, irInfo] = await Promise.all([
+        api.loadFxNam(ampNode.id, `${item.id}.nam`, ampBytes),
+        api.loadFxIr(irNode.id, `${item.irId}.wav`, irBytes),
+      ]);
+      setFxModels((prev) => ({ ...prev, [ampNode!.id]: ampInfo, [irNode!.id]: irInfo }));
+      setAmpLibOpen(false);
+      onNotify(t('Ampli cargado: {name} + {ir}', { name: item.name, ir: item.irName }));
+    } catch (err) {
+      setAmpLibError(t('No se pudo cargar el ampli: {err}', { err: String(err) }));
+    } finally {
+      setAmpBusyId(null);
+    }
+  }
+
   function changeInputChannel(value: number) {
     setInputChannel(value);
     void api.setInputChannel(value).catch(() => undefined);
@@ -694,6 +754,9 @@ export default function RigView({
                 )}
               </select>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPresetsOpen(true)}>{t('Presets…')}</button>
+              <button type="button" className="btn btn-secondary btn-sm amp-lib-open" onClick={() => { setAmpLibError(''); setAmpLibOpen(true); }}>
+                {t('Amplis (20)')}
+              </button>
               <label className="tool-label" htmlFor="rig-add">{t('Añadir')}</label>
               <select id="rig-add" className="select select-sm" value={addType} onChange={(e) => setAddType(e.target.value as EffectType)}>
                 {allowedTypes.map((ty) => <option key={ty} value={ty}>{t(EFFECT_DEFS[ty].name)}</option>)}
@@ -861,9 +924,14 @@ export default function RigView({
                               ? t('Sin modelo cargado: la señal pasa limpia. Carga un archivo .nam (WaveNet, LSTM, Linear, Sequential).')
                               : t('Sin IR cargado: la señal pasa limpia. Carga un WAV de respuesta de impulso (mono, hasta 4096 taps).')}
                           </p>
-                          <button type="button" className="btn btn-primary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
-                            {modelBusy ? t('Cargando…') : selected.type === 'nam' ? t('Cargar modelo .nam') : t('Cargar IR .wav')}
-                          </button>
+                          <div className="rig-actions">
+                            <button type="button" className="btn btn-primary btn-sm" disabled={modelBusy} onClick={() => modelInputRef.current?.click()}>
+                              {modelBusy ? t('Cargando…') : selected.type === 'nam' ? t('Cargar modelo .nam') : t('Cargar IR .wav')}
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setAmpLibError(''); setAmpLibOpen(true); }}>
+                              {t('Elegir de biblioteca')}
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -901,6 +969,15 @@ export default function RigView({
           )}
         </aside>
       </div>
+
+      {ampLibOpen && (
+        <AmpLibraryModal
+          busyId={ampBusyId}
+          error={ampLibError}
+          onSelect={(item) => void applyAmpLibraryItem(item)}
+          onClose={() => setAmpLibOpen(false)}
+        />
+      )}
 
       {presetsOpen && (
         <PresetsModal

@@ -8,3 +8,6 @@ license = "GPL-3.0-or-later"
 serde = { version = "1", features = ["derive"] }
 nam-rs = "0.5.1"
 hound = "3.5"
+
+[dev-dependencies]
+serde_json = "1"

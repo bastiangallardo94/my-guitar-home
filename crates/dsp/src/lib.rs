@@ -39,6 +39,12 @@ pub enum EffectKind {
     Bitcrush,
     Nam,
     Ir,
+    Screamer,
+    Muff,
+    Rat,
+    Phaser,
+    Flanger,
+    Tremolo,
 }
 
 impl EffectKind {
@@ -58,6 +64,12 @@ impl EffectKind {
             "bitcrush" => Self::Bitcrush,
             "nam" => Self::Nam,
             "ir" => Self::Ir,
+            "ts" => Self::Screamer,
+            "muff" => Self::Muff,
+            "rat" => Self::Rat,
+            "phaser" => Self::Phaser,
+            "flanger" => Self::Flanger,
+            "tremolo" => Self::Tremolo,
             _ => return None,
         })
     }
@@ -67,9 +79,12 @@ impl EffectKind {
             Self::Gate => &["threshold", "release"],
             Self::Comp => &["sustain", "level", "attack"],
             Self::Drive | Self::Distortion | Self::Fuzz => &["gain", "tone", "level"],
+            Self::Screamer | Self::Muff | Self::Rat => &["gain", "tone", "level"],
             Self::Eq => &["low", "mid", "high"],
             Self::Chorus => &["rate", "depth", "mix"],
-            Self::Delay => &["time", "feedback", "mix"],
+            Self::Delay => &["time", "feedback", "mix", "tone"],
+            Self::Phaser | Self::Flanger => &["rate", "depth", "feedback", "mix"],
+            Self::Tremolo => &["rate", "depth", "shape"],
             Self::Reverb => &["size", "damping", "mix"],
             Self::Amp => &["drive", "bass", "presence"],
             Self::Cab => &["mix", "resonance", "presence"],
@@ -85,9 +100,15 @@ impl EffectKind {
             Self::Comp => &[45.0, 65.0, 10.0],
             Self::Drive => &[55.0, 50.0, 65.0],
             Self::Distortion => &[70.0, 45.0, 60.0],
+            Self::Screamer => &[55.0, 55.0, 65.0],
+            Self::Muff => &[75.0, 50.0, 60.0],
+            Self::Rat => &[70.0, 50.0, 60.0],
             Self::Eq => &[0.0, 0.0, 0.0],
             Self::Chorus => &[0.8, 35.0, 30.0],
-            Self::Delay => &[320.0, 35.0, 28.0],
+            Self::Delay => &[320.0, 35.0, 28.0, 50.0],
+            Self::Phaser => &[0.5, 70.0, 35.0, 50.0],
+            Self::Flanger => &[0.25, 60.0, 45.0, 50.0],
+            Self::Tremolo => &[4.5, 55.0, 20.0],
             Self::Reverb => &[55.0, 40.0, 22.0],
             Self::Amp => &[30.0, 45.0, 55.0],
             Self::Cab => &[100.0, 40.0, 55.0],
@@ -302,6 +323,103 @@ fn one_pole_coef(cutoff_hz: f32, sr: f32) -> f32 {
     1.0 - (-2.0 * PI * fc / sr).exp()
 }
 
+/* --------------------------- Utilidades DSP --------------------------- */
+
+/// Filtro de continua (DC blocker) de un polo. Evita que las etapas
+/// asimétricas desplacen la señal y saturen la cadena.
+#[derive(Clone, Copy)]
+struct DcBlock {
+    x1: f32,
+    y1: f32,
+}
+impl DcBlock {
+    fn new() -> Self {
+        Self { x1: 0.0, y1: 0.0 }
+    }
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = x - self.x1 + 0.995 * self.y1;
+        self.x1 = x;
+        self.y1 = y;
+        y
+    }
+}
+
+/// FIR de 9 taps con coeficientes fijos; se usa como filtro de
+/// sobremuestreo 2× y como filtro de diezmado.
+struct Fir9 {
+    h: [f32; 9],
+    buf: [f32; 9],
+    idx: usize,
+}
+impl Fir9 {
+    const fn new(h: [f32; 9]) -> Self {
+        Self {
+            h,
+            buf: [0.0; 9],
+            idx: 0,
+        }
+    }
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        self.buf[self.idx] = x;
+        let mut acc = 0.0f32;
+        let mut i = self.idx;
+        for k in 0..9 {
+            acc += self.h[k] * self.buf[i];
+            i = if i == 0 { 8 } else { i - 1 };
+        }
+        self.idx = if self.idx == 8 { 0 } else { self.idx + 1 };
+        acc
+    }
+}
+
+// Sinc con ventana de Hamming. El de subida suma 2 (interpolación 2×);
+// el de bajada suma 1 (filtro anti-aliasing antes de diezmar).
+const OS_UP_H: [f32; 9] = [0.0, -0.046, 0.0, 0.541, 1.01, 0.541, 0.0, -0.046, 0.0];
+const OS_DOWN_H: [f32; 9] = [0.0, -0.023, 0.0, 0.2705, 0.505, 0.2705, 0.0, -0.023, 0.0];
+
+/// Sobremuestreo 2× con filtros FIR. Reduce el aliasing de las etapas
+/// no lineales (diodos, transistores, válvulas) sin asignar memoria.
+struct Oversampler2x {
+    up: Fir9,
+    down: Fir9,
+}
+impl Oversampler2x {
+    fn new() -> Self {
+        Self {
+            up: Fir9::new(OS_UP_H),
+            down: Fir9::new(OS_DOWN_H),
+        }
+    }
+    #[inline]
+    fn process<F: FnMut(f32) -> f32>(&mut self, x: f32, mut f: F) -> f32 {
+        let a = self.up.process(x);
+        let ya = f(a);
+        let b = self.up.process(0.0);
+        let yb = f(b);
+        let _ = self.down.process(ya);
+        self.down.process(yb)
+    }
+}
+
+/// Saturación asimétrica suave tipo diodo/válvula: el semiciclo positivo
+/// y el negativo tienen ganancias distintas, generando armónicos pares.
+#[inline]
+fn asym_soft(v: f32, pos: f32, neg: f32) -> f32 {
+    if v >= 0.0 {
+        pos * (v / pos).tanh()
+    } else {
+        neg * (v / neg).tanh()
+    }
+}
+
+/// Ganancia de salida calibrada en dB alrededor del nivel de referencia.
+#[inline]
+fn level_gain(level: f32, reference: f32) -> f32 {
+    db_to_lin((level - reference) / 100.0 * 24.0)
+}
+
 /* ------------------------------- Efectos ------------------------------- */
 
 struct Gate {
@@ -327,7 +445,19 @@ impl Gate {
         } else {
             self.env * rel + a * (1.0 - rel)
         };
-        let target = if self.env > threshold { 1.0 } else { 0.0 };
+        // Histéresis: abre con el umbral y cierra por debajo del 70 % para
+        // evitar "chattering" con notas sostenidas o ruido cercano al umbral.
+        let target = if self.gain > 0.5 {
+            if self.env > threshold * 0.7 {
+                1.0
+            } else {
+                0.0
+            }
+        } else if self.env > threshold {
+            1.0
+        } else {
+            0.0
+        };
         let coef = if target > self.gain {
             self.att
         } else {
@@ -355,25 +485,35 @@ impl Comp {
         let sustain = clamp(val(p, 0, 45.0), 0.0, 100.0);
         let level = clamp(val(p, 1, 65.0), 0.0, 100.0);
         let attack_ms = clamp(val(p, 2, 10.0), 1.0, 100.0);
-        let att = 1.0 - (-1.0 / (attack_ms * 0.001 * sr)).exp();
+        let att = (-1.0 / (attack_ms * 0.001 * sr)).exp();
         let a = x.abs();
-        self.env = if a > self.env {
-            self.env + (a - self.env) * 0.5
+        if a > self.env {
+            self.env = att * self.env + (1.0 - att) * a;
         } else {
-            self.env * self.rel + a * (1.0 - self.rel)
-        };
+            self.env = self.rel * self.env + (1.0 - self.rel) * a;
+        }
         let thresh_db = -6.0 - (sustain / 100.0) * 30.0;
-        let ratio = 2.0 + (sustain / 100.0) * 6.0;
+        let ratio = 2.0 + (sustain / 100.0) * 8.0;
         let level_db = 20.0 * (self.env.max(1e-6)).log10();
-        let over = (level_db - thresh_db).max(0.0);
-        let target = db_to_lin(-over * (1.0 - 1.0 / ratio));
+        let over = level_db - thresh_db;
+        // Rodilla suave de 6 dB centrada en el umbral.
+        let knee = 6.0f32;
+        let reduced = if over <= -knee / 2.0 {
+            0.0
+        } else if over >= knee / 2.0 {
+            over * (1.0 - 1.0 / ratio)
+        } else {
+            let t = over + knee / 2.0;
+            (1.0 - 1.0 / ratio) * t * t / (2.0 * knee)
+        };
+        let target = db_to_lin(-reduced);
         let coef = if target < self.gain {
-            att
+            1.0 - att
         } else {
             1.0 - self.rel
         };
         self.gain += (target - self.gain) * coef;
-        let makeup = db_to_lin((level / 100.0) * 18.0 - 9.0);
+        let makeup = db_to_lin((level / 100.0) * 18.0 - 7.0);
         x * self.gain * makeup
     }
 }
@@ -386,39 +526,80 @@ enum StageMode {
 }
 struct Stage {
     mode: StageMode,
+    over: Oversampler2x,
+    dc: DcBlock,
+    in_lp: f32,
+    env: f32,
     lp: f32,
 }
 impl Stage {
     fn new(mode: StageMode) -> Self {
-        Self { mode, lp: 0.0 }
+        Self {
+            mode,
+            over: Oversampler2x::new(),
+            dc: DcBlock::new(),
+            in_lp: 0.0,
+            env: 0.0,
+            lp: 0.0,
+        }
     }
     fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
         let gain = clamp(val(p, 0, 55.0), 0.0, 100.0);
         let tone = clamp(val(p, 1, 50.0), 0.0, 100.0);
         let level = clamp(val(p, 2, 65.0), 0.0, 100.0);
-        let shaped = match self.mode {
-            StageMode::Drive => {
-                let pre = 1.0 + (gain / 100.0) * 14.0;
-                (pre * x).tanh()
-            }
-            StageMode::Distortion => {
-                let pre = 1.0 + (gain / 100.0) * 30.0;
-                ((pre * x).tanh() * 1.8).clamp(-1.0, 1.0)
-            }
-            StageMode::Fuzz => {
-                let pre = 1.0 + (gain / 100.0) * 45.0;
-                let v = pre * x;
-                if v >= 0.0 {
-                    1.0 - (-v).exp()
-                } else {
-                    -(1.0 - (v * 0.7).exp())
+        let mode = self.mode;
+        // Condensador de acoplamiento de entrada (~35 Hz): quita DC y
+        // subgraves antes de saturar, como en un pedal real.
+        let c_in = one_pole_coef(35.0, sr);
+        self.in_lp += c_in * (x - self.in_lp);
+        let coupled = x - self.in_lp;
+        let (pre, reach) = match mode {
+            StageMode::Drive => (1.0 + (gain / 100.0) * 18.0, 0.0f32),
+            StageMode::Distortion => (1.0 + (gain / 100.0) * 48.0, 0.0),
+            StageMode::Fuzz => (1.0 + (gain / 100.0) * 65.0, 0.02 * sr),
+        };
+        let env_rel = if reach > 0.0 {
+            (-1.0 / reach).exp()
+        } else {
+            0.0
+        };
+        let mut env = self.env;
+        let over = &mut self.over;
+        let shaped = over.process(coupled, |v| {
+            let d = pre * v;
+            match mode {
+                StageMode::Drive => {
+                    // Saturación de op-amp con recorte asimétrico suave.
+                    asym_soft(d, 1.0, 0.82)
+                }
+                StageMode::Distortion => {
+                    // Clip duro de diodos con un pelín de suavizado.
+                    let hard = asym_soft(d * 1.4, 1.0, 0.9).clamp(-1.0, 1.0);
+                    0.78 * hard + 0.22 * d.tanh()
+                }
+                StageMode::Fuzz => {
+                    // Dos transistores en bias hambriento: el ataque abre el
+                    // bias y el sustain lo desplaza, con puerta por envolvente.
+                    let a = d.abs();
+                    let gate = if a > 0.004 {
+                        1.0
+                    } else {
+                        0.08 + 0.92 * (a / 0.004).powi(2)
+                    };
+                    env = env * env_rel + a * (1.0 - env_rel);
+                    let bias = 0.16 + 0.28 * (-env * 14.0).exp();
+                    let y = (d * 1.25 + bias).tanh() - bias.tanh();
+                    y * gate
                 }
             }
-        };
-        let cutoff = 500.0 + (tone / 100.0).powi(2) * 6000.0;
-        let coef = one_pole_coef(cutoff, sr);
-        self.lp += coef * (shaped - self.lp);
-        self.lp * (level / 50.0)
+        });
+        self.env = env;
+        let shaped = self.dc.process(shaped);
+        // Control de tono: paso bajo de un polo (500 Hz – 7 kHz).
+        let cutoff = 500.0 + (tone / 100.0).powi(2) * 6500.0;
+        let c = one_pole_coef(cutoff, sr);
+        self.lp += c * (shaped - self.lp);
+        self.lp * level_gain(level, 65.0)
     }
 }
 
@@ -458,46 +639,56 @@ struct Chorus {
 impl Chorus {
     fn new(sr: f32) -> Self {
         Self {
-            buf: vec![0.0; (sr * 0.06).max(64.0) as usize],
+            buf: vec![0.0; (sr * 0.07).max(64.0) as usize],
             idx: 0,
             phase: 0.0,
         }
     }
-    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
-        let rate = clamp(val(p, 0, 0.8), 0.1, 5.0);
-        let depth = clamp(val(p, 1, 35.0), 0.0, 100.0) / 100.0;
-        let mix = clamp(val(p, 2, 30.0), 0.0, 100.0) / 100.0;
-        let base = 0.018 * sr;
-        let mod_s = depth * 0.008 * sr * (2.0 * PI * self.phase).sin();
-        let delay = (base + mod_s).max(1.0);
+    #[inline]
+    fn tap(&self, delay: f32) -> f32 {
         let len = self.buf.len() as f32;
         let read_pos = (self.idx as f32 - delay + len) % len;
         let i0 = read_pos.floor() as usize % self.buf.len();
         let i1 = (i0 + 1) % self.buf.len();
         let frac = read_pos - read_pos.floor();
-        let delayed = self.buf[i0] * (1.0 - frac) + self.buf[i1] * frac;
+        self.buf[i0] * (1.0 - frac) + self.buf[i1] * frac
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let rate = clamp(val(p, 0, 0.8), 0.1, 5.0);
+        let depth = clamp(val(p, 1, 35.0), 0.0, 100.0) / 100.0;
+        let mix = clamp(val(p, 2, 30.0), 0.0, 100.0) / 100.0;
+        // Dos voces con LFO desfasado 90°: más densidad que un solo delay.
+        let lfo1 = (2.0 * PI * self.phase).sin();
+        let lfo2 = (2.0 * PI * self.phase + PI * 0.5).sin();
+        let swing = depth * 0.006 * sr;
+        let d1 = (0.014 * sr + swing * lfo1).max(1.0);
+        let d2 = (0.022 * sr + swing * 1.15 * lfo2).max(1.0);
+        let wet = 0.5 * (self.tap(d1) + self.tap(d2));
         self.buf[self.idx] = x;
         self.idx = (self.idx + 1) % self.buf.len();
         self.phase = (self.phase + rate / sr) % 1.0;
-        x * (1.0 - mix) + delayed * mix
+        x * (1.0 - mix) + wet * mix
     }
 }
 
 struct Delay {
     buf: Vec<f32>,
     idx: usize,
+    fb_lp: f32,
 }
 impl Delay {
     fn new(sr: f32) -> Self {
         Self {
             buf: vec![0.0; (sr * 1.0).max(128.0) as usize],
             idx: 0,
+            fb_lp: 0.0,
         }
     }
     fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
         let time_ms = clamp(val(p, 0, 320.0), 60.0, 900.0);
         let feedback = clamp(val(p, 1, 35.0), 0.0, 90.0) / 100.0 * 0.95;
         let mix = clamp(val(p, 2, 28.0), 0.0, 100.0) / 100.0;
+        let tone = clamp(val(p, 3, 50.0), 0.0, 100.0);
         let len = self.buf.len() as f32;
         let delay = ((time_ms * 0.001 * sr) as f32).min(len - 2.0);
         let read_pos = (self.idx as f32 - delay + len) % len;
@@ -505,7 +696,11 @@ impl Delay {
         let i1 = (i0 + 1) % self.buf.len();
         let frac = read_pos - read_pos.floor();
         let delayed = self.buf[i0] * (1.0 - frac) + self.buf[i1] * frac;
-        self.buf[self.idx] = x + delayed * feedback;
+        // Repeticiones más oscuras conforme baja el tono (estilo BBD/analógico).
+        let cutoff = 900.0 + (tone / 100.0).powi(2) * 6000.0;
+        let c = one_pole_coef(cutoff, sr);
+        self.fb_lp += c * (delayed - self.fb_lp);
+        self.buf[self.idx] = x + self.fb_lp * feedback;
         self.idx = (self.idx + 1) % self.buf.len();
         x * (1.0 - mix) + delayed * mix
     }
@@ -684,6 +879,242 @@ impl Bitcrush {
             self.held = quantized;
         }
         x * (1.0 - mix) + self.held * mix
+    }
+}
+
+/* --------------------- Pedales de inspiración circuital --------------------- */
+
+/// Overdrive tipo Tube Screamer: recorta solo los medios/agudos (el grave
+/// queda fuera del lazo de diodos), satura de forma asimétrica y recombina
+/// el grave limpio con un filtro de tono posterior.
+struct Screamer {
+    over: Oversampler2x,
+    dc: DcBlock,
+    hp_lp: f32,
+    tone_lp: f32,
+    tone_lp2: f32,
+}
+impl Screamer {
+    fn new() -> Self {
+        Self {
+            over: Oversampler2x::new(),
+            dc: DcBlock::new(),
+            hp_lp: 0.0,
+            tone_lp: 0.0,
+            tone_lp2: 0.0,
+        }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let gain = clamp(val(p, 0, 55.0), 0.0, 100.0);
+        let tone = clamp(val(p, 1, 55.0), 0.0, 100.0);
+        let level = clamp(val(p, 2, 65.0), 0.0, 100.0);
+        // Paso alto ~720 Hz en el camino de recorte (característica TS).
+        let c_hp = one_pole_coef(720.0, sr);
+        self.hp_lp += c_hp * (x - self.hp_lp);
+        let low = self.hp_lp;
+        let high = x - low;
+        let pre = 1.0 + (gain / 100.0).powf(1.4) * 42.0;
+        let over = &mut self.over;
+        let clipped = over.process(high, |v| asym_soft(pre * v, 0.95, 0.55));
+        let clipped = self.dc.process(clipped);
+        // El grave limpio se suma al camino recortado.
+        let mixed = clipped * 0.9 + low * 0.85;
+        let cutoff = 700.0 + (tone / 100.0).powi(2) * 5200.0;
+        let c = one_pole_coef(cutoff, sr);
+        self.tone_lp += c * (mixed - self.tone_lp);
+        self.tone_lp2 += c * (self.tone_lp - self.tone_lp2);
+        self.tone_lp2 * level_gain(level, 65.0)
+    }
+}
+
+/// Fuzz tipo Big Muff: dos etapas de ganancia con recorte asimétrico en
+/// cascada, acoplamiento entre etapas y stack de tono pasivo con scoop de
+/// medios (paso bajo vs. paso alto).
+struct Muff {
+    over: Oversampler2x,
+    dc: DcBlock,
+    couple_lp: f32,
+    tone_lp: f32,
+    tone_hp_lp: f32,
+    presence: f32,
+}
+impl Muff {
+    fn new() -> Self {
+        Self {
+            over: Oversampler2x::new(),
+            dc: DcBlock::new(),
+            couple_lp: 0.0,
+            tone_lp: 0.0,
+            tone_hp_lp: 0.0,
+            presence: 0.0,
+        }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let gain = clamp(val(p, 0, 75.0), 0.0, 100.0);
+        let tone = clamp(val(p, 1, 50.0), 0.0, 100.0) / 100.0;
+        let level = clamp(val(p, 2, 60.0), 0.0, 100.0);
+        let pre1 = 1.0 + (gain / 100.0) * 70.0;
+        let pre2 = 1.0 + (gain / 100.0) * 38.0;
+        let c_couple = one_pole_coef(110.0, sr * 2.0);
+        let mut couple_lp = self.couple_lp;
+        let over = &mut self.over;
+        let clipped = over.process(x, |v| {
+            let a = asym_soft(pre1 * v, 1.0, 0.72);
+            couple_lp += c_couple * (a - couple_lp);
+            let b = (a - couple_lp) * 0.9;
+            asym_soft(pre2 * b, 0.85, 0.5)
+        });
+        self.couple_lp = couple_lp;
+        let clipped = self.dc.process(clipped);
+        // Stack de tono: pasa-bajo (oscuro) vs. pasa-alto (brillante); al
+        // mezclarse a medias deja el valle de medios típico del Big Muff.
+        let low_cut = 280.0 + (1.0 - tone) * 280.0;
+        let high_cut = 750.0 + tone * 1300.0;
+        let c_lp = one_pole_coef(low_cut, sr);
+        let c_hp = one_pole_coef(high_cut, sr);
+        self.tone_lp += c_lp * (clipped - self.tone_lp);
+        self.tone_hp_lp += c_hp * (clipped - self.tone_hp_lp);
+        let low = self.tone_lp;
+        let high = clipped - self.tone_hp_lp;
+        let toned = (low * (1.0 - tone) + high * tone) * 1.85;
+        let c_pres = one_pole_coef(4300.0, sr);
+        self.presence += c_pres * (toned - self.presence);
+        self.presence * level_gain(level, 60.0)
+    }
+}
+
+/// Distorsión tipo RAT: op-amp con mucha ganancia seguido de diodos de
+/// silicio a masa (clip duro asimétrico) y filtro pasa-bajo posterior.
+struct Rat {
+    over: Oversampler2x,
+    dc: DcBlock,
+    lp1: f32,
+    lp2: f32,
+}
+impl Rat {
+    fn new() -> Self {
+        Self {
+            over: Oversampler2x::new(),
+            dc: DcBlock::new(),
+            lp1: 0.0,
+            lp2: 0.0,
+        }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let gain = clamp(val(p, 0, 70.0), 0.0, 100.0);
+        let tone = clamp(val(p, 1, 50.0), 0.0, 100.0);
+        let level = clamp(val(p, 2, 60.0), 0.0, 100.0);
+        let pre = 1.0 + (gain / 100.0).powf(1.15) * 95.0;
+        let over = &mut self.over;
+        let clipped = over.process(x, |v| {
+            let d = pre * v;
+            let hard = asym_soft(d, 0.68, 0.8);
+            // Mezcla de clip duro y suavizado para conservar el mordisco.
+            hard * 0.8 + asym_soft(d * 1.6, 0.68, 0.8) * 0.2
+        });
+        let clipped = self.dc.process(clipped);
+        let cutoff = 350.0 + (tone / 100.0).powi(2) * 5500.0;
+        let c = one_pole_coef(cutoff, sr);
+        self.lp1 += c * (clipped - self.lp1);
+        self.lp2 += c * (self.lp1 - self.lp2);
+        self.lp2 * 1.25 * level_gain(level, 60.0)
+    }
+}
+
+/// Phaser de 4 etapas all-pass con barrido de LFO y realimentación (estilo
+/// Phase 90): crea valles móviles en el espectro.
+struct Phaser {
+    x1: [f32; 4],
+    y1: [f32; 4],
+    phase: f32,
+    fb: f32,
+}
+impl Phaser {
+    fn new() -> Self {
+        Self {
+            x1: [0.0; 4],
+            y1: [0.0; 4],
+            phase: 0.0,
+            fb: 0.0,
+        }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let rate = clamp(val(p, 0, 0.5), 0.05, 5.0);
+        let depth = clamp(val(p, 1, 70.0), 0.0, 100.0) / 100.0;
+        let feedback = clamp(val(p, 2, 35.0), 0.0, 90.0) / 100.0 * 0.85;
+        let mix = clamp(val(p, 3, 50.0), 0.0, 100.0) / 100.0;
+        let lfo = 0.5 - 0.5 * (2.0 * PI * self.phase).cos();
+        let freq = 250.0 + (1500.0 * depth) * lfo;
+        let tan = (PI * freq / sr).tan();
+        let a = ((tan - 1.0) / (tan + 1.0)).clamp(-0.98, 0.98);
+        let mut v = x + self.fb * feedback;
+        for i in 0..4 {
+            let y = a * v + self.x1[i] - a * self.y1[i];
+            self.x1[i] = v;
+            self.y1[i] = y;
+            v = y;
+        }
+        self.fb = v.tanh();
+        self.phase = (self.phase + rate / sr) % 1.0;
+        x * (1.0 - mix) + v * mix
+    }
+}
+
+/// Flanger: retardo corto modulado (0,9–7 ms) con realimentación, el clásico
+/// barrido "jet plane" del BBD.
+struct Flanger {
+    buf: Vec<f32>,
+    idx: usize,
+    phase: f32,
+    fb_lp: f32,
+}
+impl Flanger {
+    fn new(sr: f32) -> Self {
+        Self {
+            buf: vec![0.0; (sr * 0.025).max(64.0) as usize],
+            idx: 0,
+            phase: 0.0,
+            fb_lp: 0.0,
+        }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let rate = clamp(val(p, 0, 0.25), 0.05, 3.0);
+        let depth = clamp(val(p, 1, 60.0), 0.0, 100.0) / 100.0;
+        let feedback = clamp(val(p, 2, 45.0), 0.0, 90.0) / 100.0 * 0.9;
+        let mix = clamp(val(p, 3, 50.0), 0.0, 100.0) / 100.0;
+        let lfo = 0.5 + 0.5 * (2.0 * PI * self.phase).sin();
+        let delay = (0.0009 * sr + depth * 0.006 * sr * lfo).max(1.0);
+        let len = self.buf.len() as f32;
+        let read_pos = (self.idx as f32 - delay + len) % len;
+        let i0 = read_pos.floor() as usize % self.buf.len();
+        let i1 = (i0 + 1) % self.buf.len();
+        let frac = read_pos - read_pos.floor();
+        let delayed = self.buf[i0] * (1.0 - frac) + self.buf[i1] * frac;
+        self.fb_lp += 0.35 * (delayed - self.fb_lp);
+        self.buf[self.idx] = (x + self.fb_lp * feedback).tanh();
+        self.idx = (self.idx + 1) % self.buf.len();
+        self.phase = (self.phase + rate / sr) % 1.0;
+        x * (1.0 - mix) + delayed * mix
+    }
+}
+
+/// Trémolo: modulación de amplitud con forma variable de seno a onda cuadrada.
+struct Tremolo {
+    phase: f32,
+}
+impl Tremolo {
+    fn new() -> Self {
+        Self { phase: 0.0 }
+    }
+    fn process(&mut self, x: f32, p: &[Arc<AtomicU32>], sr: f32) -> f32 {
+        let rate = clamp(val(p, 0, 4.5), 0.5, 15.0);
+        let depth = clamp(val(p, 1, 55.0), 0.0, 100.0) / 100.0;
+        let shape = clamp(val(p, 2, 20.0), 0.0, 100.0) / 100.0;
+        let sine = 0.5 - 0.5 * (2.0 * PI * self.phase).cos();
+        let square = 0.5 + 0.5 * ((sine - 0.5) * 12.0).tanh();
+        let wave = sine * (1.0 - shape) + square * shape;
+        self.phase = (self.phase + rate / sr) % 1.0;
+        x * (1.0 - depth * wave)
     }
 }
 
@@ -948,6 +1379,12 @@ enum Processor {
     Bitcrush(Bitcrush),
     Nam(Option<NamEffect>),
     Ir(Option<IrEffect>),
+    Screamer(Screamer),
+    Muff(Muff),
+    Rat(Rat),
+    Phaser(Phaser),
+    Flanger(Flanger),
+    Tremolo(Tremolo),
 }
 
 struct Effect {
@@ -974,6 +1411,12 @@ impl Effect {
             EffectKind::Bitcrush => Processor::Bitcrush(Bitcrush::new()),
             EffectKind::Nam => Processor::Nam(extra.and_then(|e| NamEffect::new(e, sr))),
             EffectKind::Ir => Processor::Ir(extra.and_then(|e| IrEffect::new(e, sr))),
+            EffectKind::Screamer => Processor::Screamer(Screamer::new()),
+            EffectKind::Muff => Processor::Muff(Muff::new()),
+            EffectKind::Rat => Processor::Rat(Rat::new()),
+            EffectKind::Phaser => Processor::Phaser(Phaser::new()),
+            EffectKind::Flanger => Processor::Flanger(Flanger::new(sr)),
+            EffectKind::Tremolo => Processor::Tremolo(Tremolo::new()),
         };
         Self {
             bypass: prepared.bypass,
@@ -995,6 +1438,12 @@ impl Effect {
             Processor::Amp(d) => d.process(x, p),
             Processor::Cab(d) => d.process(x, p, sr),
             Processor::Bitcrush(d) => d.process(x, p),
+            Processor::Screamer(d) => d.process(x, p, sr),
+            Processor::Muff(d) => d.process(x, p, sr),
+            Processor::Rat(d) => d.process(x, p, sr),
+            Processor::Phaser(d) => d.process(x, p, sr),
+            Processor::Flanger(d) => d.process(x, p, sr),
+            Processor::Tremolo(d) => d.process(x, p, sr),
             Processor::Nam(_) | Processor::Ir(_) => x,
         }
     }
@@ -1171,12 +1620,103 @@ mod tests {
             EffectKind::Amp,
             EffectKind::Cab,
             EffectKind::Bitcrush,
+            EffectKind::Screamer,
+            EffectKind::Muff,
+            EffectKind::Rat,
+            EffectKind::Phaser,
+            EffectKind::Flanger,
+            EffectKind::Tremolo,
         ];
         let mut chain = FxChain::new(kinds.iter().map(|k| node(*k, false)).collect(), 44100.0);
         let input = sine(4410, 44100.0, 220.0, 0.4);
         let out: Vec<f32> = input.iter().map(|&x| chain.process(x)).collect();
         assert!(out.iter().all(|v| v.is_finite() && v.abs() <= 1.2));
         assert!(out.iter().skip(2000).any(|v| v.abs() > 0.01));
+    }
+
+    #[test]
+    fn new_pedals_change_signal_and_remain_stable() {
+        for kind in [
+            EffectKind::Screamer,
+            EffectKind::Muff,
+            EffectKind::Rat,
+            EffectKind::Phaser,
+            EffectKind::Flanger,
+            EffectKind::Tremolo,
+        ] {
+            let mut chain = FxChain::new(vec![node(kind, false)], 48000.0);
+            let input = sine(9600, 48000.0, 330.0, 0.35);
+            let out: Vec<f32> = input.iter().map(|&x| chain.process(x)).collect();
+            assert!(
+                out.iter().all(|v| v.is_finite() && v.abs() <= 1.2),
+                "{kind:?} produjo valores no finitos o excesivos"
+            );
+            let diff: f32 = out
+                .iter()
+                .zip(&input)
+                .skip(1000)
+                .map(|(a, b)| (a - b).abs())
+                .sum();
+            assert!(
+                diff > 5.0,
+                "{kind:?} apenas modificó la señal (diff={diff})"
+            );
+            let rms = (out.iter().skip(2000).map(|v| v * v).sum::<f32>() / 7600.0).sqrt();
+            assert!(
+                rms > 0.01,
+                "{kind:?} quedó demasiado silencioso (rms={rms})"
+            );
+        }
+    }
+
+    #[test]
+    fn delay_tone_darkens_repeats() {
+        let mut node = node(EffectKind::Delay, false);
+        // Tono muy oscuro en el feedback.
+        if let Some(p) = node.params.get_mut(3) {
+            p.store(0.0f32.to_bits(), Ordering::Relaxed);
+        }
+        let mut chain = FxChain::new(vec![node], 48000.0);
+        let mut impulse = vec![0.0f32; 48000];
+        impulse[0] = 1.0;
+        let out: Vec<f32> = impulse.iter().map(|&x| chain.process(x)).collect();
+        // El primer eco existe y es estable (sin NaN ni fuga).
+        assert!(out.iter().all(|v| v.is_finite()));
+        let early = out
+            .iter()
+            .skip(11000)
+            .take(6000)
+            .fold(0f32, |a, b| a.max(b.abs()));
+        assert!(early > 0.02, "no apareció el eco (peak={early})");
+    }
+
+    #[test]
+    fn bundled_amp_library_loads() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/amps");
+        let manifest = std::fs::read_to_string(dir.join("manifest.json")).expect("manifest");
+        let parsed: serde_json::Value = serde_json::from_str(&manifest).expect("json");
+        let amps = parsed["amps"].as_array().expect("amps");
+        assert_eq!(amps.len(), 20, "la biblioteca debe tener 20 amplis");
+        let irs = parsed["irs"].as_object().expect("irs");
+        assert_eq!(irs.len(), 5, "la biblioteca debe tener 5 IRs");
+        for ir in irs.values() {
+            let rel = ir["file"].as_str().expect("ir file");
+            let bytes = std::fs::read(dir.join(rel)).expect("read ir");
+            let extra = load_ir_extra(&bytes, rel).expect("load ir");
+            assert_eq!(extra.kind_str(), "ir");
+        }
+        for (i, amp) in amps.iter().enumerate() {
+            let rel = amp["amp"].as_str().expect("amp file");
+            let bytes = std::fs::read(dir.join(rel)).expect("read amp");
+            // Parseo rápido de todos los modelos.
+            let model = NamModel::from_slice(&bytes).expect("nam model");
+            assert_eq!(model.architecture.to_lowercase(), "wavenet");
+            // Construcción completa del runtime en una muestra representativa.
+            if i < 3 {
+                let extra = load_nam_extra(&bytes, rel).expect("load nam");
+                assert_eq!(extra.kind_str(), "nam");
+            }
+        }
     }
 
     fn with_extra(kind: EffectKind, extra: Arc<ExtraData>) -> PreparedNode {

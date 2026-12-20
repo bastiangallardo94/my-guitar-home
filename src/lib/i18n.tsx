@@ -595,6 +595,73 @@ export const EN: Record<string, string> = {
   'No se pudo cargar youtube.com/iframe_api. Revisa la conexión a internet.': 'Could not load youtube.com/iframe_api. Check your internet connection.',
   'YouTube IFrame API no respondió a tiempo. Revisa la conexión a internet.': 'YouTube IFrame API did not respond in time. Check your internet connection.',
 
+  // Pedales de inspiración circuital y biblioteca de amplis
+  'Sustain': 'Sustain',
+  'Realimentación': 'Feedback',
+  'Forma': 'Shape',
+  'Filtro': 'Filter',
+  'Distorsión': 'Distortion',
+  'Fuzz': 'Fuzz',
+  'Trémolo': 'Tremolo',
+  'Tube Screamer': 'Tube Screamer',
+  'Big Muff': 'Big Muff',
+  'RAT': 'RAT',
+  'Phaser': 'Phaser',
+  'Flanger': 'Flanger',
+  'Saturación de op-amp con recorte asimétrico y sobremuestreo 2×: reacciona al volumen de tu guitarra como un pedal de válvula.':
+    'Op-amp saturation with asymmetric clipping and 2× oversampling: responds to your guitar volume like a tube pedal.',
+  'Clip de diodos con más ganancia, cuerpo saturado y sobremuestreo 2× para riffs pesados y leads sin aliasing.':
+    'Diode clip with more gain, saturated body and 2× oversampling for heavy riffs and alias-free leads.',
+  'Overdrive de inspiración circuital: recorta medios y agudos con diodos asimétricos, deja pasar el grave limpio y realza la zona media.':
+    'Circuit-inspired overdrive: clips mids and highs with asymmetric diodes, lets clean bass through and pushes the mids.',
+  'Fuzz de dos etapas en cascada con recorte asimétrico y stack de tono pasivo: graves enormes, medios hundidos y sustain infinito.':
+    'Two cascaded fuzz stages with asymmetric clipping and a passive tone stack: huge lows, scooped mids and endless sustain.',
+  'Distorsión de op-amp con diodos de silicio a masa y filtro posterior: mordisco agudo, medios ásperos y gran definición en acordes.':
+    'Op-amp distortion with silicon diodes to ground and post filter: sharp bite, gritty mids and great chord definition.',
+  'Cuatro etapas all-pass barridas por LFO con realimentación: valles móviles en el espectro, del rock psicodélico al funk.':
+    'Four all-pass stages swept by an LFO with feedback: moving spectral notches, from psychedelic rock to funk.',
+  'Retardo corto modulado por LFO con realimentación: barrido metálico «jet plane» de los 70 y 80.':
+    'Short LFO-modulated delay with feedback: the metallic “jet plane” sweep of the 70s and 80s.',
+  'Modulación de amplitud con forma de seno a onda cuadrada: el pulso clásico del rock de los 60 y el surf.':
+    'Amplitude modulation morphing from sine to square: the classic 60s rock and surf pulse.',
+  'Repite lo que tocas con un tiempo ajustable y repeticiones que se oscurecen (filtro de tono en la realimentación).':
+    'Repeats what you play with an adjustable time and darkening repeats (tone filter in the feedback).',
+  'Fuzz de garaje con bias hambriento y puerta por envolvente: saturación gruesa, ronca y con sustain vivo.':
+    'Garage fuzz with starved bias and envelope gate: thick, raspy saturation with lively sustain.',
+  'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 2048 taps) o elige uno de la biblioteca de 20 amplis. Sin archivo, la señal pasa limpia.':
+    'Real .wav impulse response: direct FIR convolution with your IR (mono, up to 2048 taps) or pick one from the 20-amp library. Without a file, signal passes through clean.',
+  'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo o desde la biblioteca de 20 amplis. Sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.':
+    'Neural .nam model (WaveNet, LSTM, Linear, Sequential) loaded from a file or from the 20-amp library. Without a model, signal passes through clean. Resamples if the model uses another sample rate.',
+  // Biblioteca de amplis
+  'Amplificadores + IR': 'Amps + IR',
+  'Biblioteca de amplis': 'Amp library',
+  '20 amplis legendarios en NAM con su gabinete IR emparejado. Al elegir uno se cargan en los nodos Amp NAM y Cabinet IR de tu cadena.':
+    '20 legendary NAM amps with their matched IR cabinet. Choosing one loads them into the Amp NAM and Cabinet IR nodes of your chain.',
+  'Buscar ampli, estilo o etiqueta…': 'Search amp, style or tag…',
+  'Buscar ampli': 'Search amp',
+  'Filtrar por carácter': 'Filter by character',
+  'Clean': 'Clean',
+  'Crunch': 'Crunch',
+  'Alta ganancia': 'High gain',
+  'Lead': 'Lead',
+  'No se pudo leer la biblioteca de amplis: {err}': 'Could not read the amp library: {err}',
+  'Cargando biblioteca de amplis…': 'Loading amp library…',
+  'Amplis disponibles': 'Available amps',
+  'captura de {author}': 'capture by {author}',
+  'Usar ampli + IR': 'Use amp + IR',
+  'Ningún ampli coincide con ese filtro.': 'No amp matches that filter.',
+  'Modelos NAM de la comunidad (NAM_models, GPL-3.0) e IRs de ToneTinkerer (MIT) y Jester Dyne (CC0).':
+    'Community NAM models (NAM_models, GPL-3.0) and IRs by ToneTinkerer (MIT) and Jester Dyne (CC0).',
+  'No se pudo cargar el ampli: {err}': 'Could not load the amp: {err}',
+  'Ampli cargado: {name} + {ir}': 'Amp loaded: {name} + {ir}',
+  'Amplis (20)': 'Amps (20)',
+  'Elegir de biblioteca': 'Choose from library',
+  // Posición actual y atajos de práctica
+  'Posición actual del cursor': 'Current cursor position',
+  'Compás {bar}': 'Bar {bar}',
+  'Tiempo {beat}/{total}': 'Beat {beat}/{total}',
+  'Mover cursor ±1 compás': 'Move cursor ±1 bar',
+  'Reproducir desde ese beat': 'Play from that beat',
   '¿Quitar el audio vinculado y los stems generados de esta canción?': 'Remove the linked audio and generated stems from this song?',
   '¿Borrar los stems generados? Podrás volver a separarlos cuando quieras.': 'Delete the generated stems? You can separate them again whenever you want.',
 };

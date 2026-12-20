@@ -1,7 +1,8 @@
 import { setItemDebounced } from './debouncedStorage';
 export type EffectType =
   | 'gate' | 'comp' | 'drive' | 'distortion' | 'eq' | 'chorus'
-  | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush' | 'nam' | 'ir';
+  | 'delay' | 'reverb' | 'amp' | 'cab' | 'fuzz' | 'bitcrush' | 'nam' | 'ir'
+  | 'ts' | 'muff' | 'rat' | 'phaser' | 'flanger' | 'tremolo';
 
 export type PedalThemeId = 'grunge' | 'bit8' | 'bleach';
 
@@ -76,7 +77,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   drive: {
     name: 'Overdrive', category: 'Ganancia', color: '#c9511f',
-    desc: 'Saturación suave de válvula para riffs y solos. Reacciona al volumen de tu guitarra.',
+    desc: 'Saturación de op-amp con recorte asimétrico y sobremuestreo 2×: reacciona al volumen de tu guitarra como un pedal de válvula.',
     params: [
       { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
       { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
@@ -85,11 +86,67 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   distortion: {
     name: 'Distortion', category: 'Ganancia', color: '#a8322a',
-    desc: 'Saturación intensa y sostenida para riffs pesados y leads.',
+    desc: 'Clip de diodos con más ganancia, cuerpo saturado y sobremuestreo 2× para riffs pesados y leads sin aliasing.',
     params: [
       { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
       { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
       { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 60 },
+    ],
+  },
+  ts: {
+    name: 'Tube Screamer', category: 'Ganancia', color: '#3f8f6b',
+    desc: 'Overdrive de inspiración circuital: recorta medios y agudos con diodos asimétricos, deja pasar el grave limpio y realza la zona media.',
+    params: [
+      { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 65 },
+    ],
+  },
+  muff: {
+    name: 'Big Muff', category: 'Fuzz', color: '#c0552e',
+    desc: 'Fuzz de dos etapas en cascada con recorte asimétrico y stack de tono pasivo: graves enormes, medios hundidos y sustain infinito.',
+    params: [
+      { key: 'gain', label: 'Sustain', min: 0, max: 100, step: 1, unit: ' %', default: 75 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 60 },
+    ],
+  },
+  rat: {
+    name: 'RAT', category: 'Distorsión', color: '#8a3c2d',
+    desc: 'Distorsión de op-amp con diodos de silicio a masa y filtro posterior: mordisco agudo, medios ásperos y gran definición en acordes.',
+    params: [
+      { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
+      { key: 'tone', label: 'Filtro', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
+      { key: 'level', label: 'Nivel', min: 0, max: 100, step: 1, unit: ' %', default: 60 },
+    ],
+  },
+  phaser: {
+    name: 'Phaser', category: 'Modulación', color: '#7b5ea7',
+    desc: 'Cuatro etapas all-pass barridas por LFO con realimentación: valles móviles en el espectro, del rock psicodélico al funk.',
+    params: [
+      { key: 'rate', label: 'Velocidad', min: 0.05, max: 5, step: 0.05, unit: ' Hz', default: 0.5 },
+      { key: 'depth', label: 'Profundidad', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
+      { key: 'feedback', label: 'Realimentación', min: 0, max: 90, step: 1, unit: ' %', default: 35 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
+    ],
+  },
+  flanger: {
+    name: 'Flanger', category: 'Modulación', color: '#2f6f8f',
+    desc: 'Retardo corto modulado por LFO con realimentación: barrido metálico «jet plane» de los 70 y 80.',
+    params: [
+      { key: 'rate', label: 'Velocidad', min: 0.05, max: 3, step: 0.05, unit: ' Hz', default: 0.25 },
+      { key: 'depth', label: 'Profundidad', min: 0, max: 100, step: 1, unit: ' %', default: 60 },
+      { key: 'feedback', label: 'Realimentación', min: 0, max: 90, step: 1, unit: ' %', default: 45 },
+      { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
+    ],
+  },
+  tremolo: {
+    name: 'Trémolo', category: 'Modulación', color: '#b5651d',
+    desc: 'Modulación de amplitud con forma de seno a onda cuadrada: el pulso clásico del rock de los 60 y el surf.',
+    params: [
+      { key: 'rate', label: 'Velocidad', min: 0.5, max: 15, step: 0.1, unit: ' Hz', default: 4.5 },
+      { key: 'depth', label: 'Profundidad', min: 0, max: 100, step: 1, unit: ' %', default: 55 },
+      { key: 'shape', label: 'Forma', min: 0, max: 100, step: 1, unit: ' %', default: 20 },
     ],
   },
   eq: {
@@ -112,11 +169,12 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   delay: {
     name: 'Delay', category: 'Ambiente', color: '#c98a1f',
-    desc: 'Repite lo que tocas con un tiempo ajustable. Mantenlo discreto para acompañar sin ensuciar.',
+    desc: 'Repite lo que tocas con un tiempo ajustable y repeticiones que se oscurecen (filtro de tono en la realimentación).',
     params: [
       { key: 'time', label: 'Tiempo', min: 60, max: 900, step: 10, unit: ' ms', default: 320 },
       { key: 'feedback', label: 'Feedback', min: 0, max: 90, step: 1, unit: ' %', default: 35 },
       { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 28 },
+      { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 50 },
     ],
   },
   reverb: {
@@ -148,7 +206,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   fuzz: {
     name: 'Fuzz', category: 'Ganancia', color: '#d9771f', theme: 'grunge',
-    desc: 'Saturación gruesa y rasposa, tipo fuzz de garaje. Ideal para acordes de potencia y riffs sucios.',
+    desc: 'Fuzz de garaje con bias hambriento y puerta por envolvente: saturación gruesa, ronca y con sustain vivo.',
     params: [
       { key: 'gain', label: 'Ganancia', min: 0, max: 100, step: 1, unit: ' %', default: 70 },
       { key: 'tone', label: 'Tono', min: 0, max: 100, step: 1, unit: ' %', default: 45 },
@@ -166,7 +224,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   nam: {
     name: 'Amp NAM', category: 'Amplificador NAM', color: '#8a5a2b',
-    desc: 'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo. Carga tu modelo en el inspector; sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.',
+    desc: 'Modelo neuronal .nam (WaveNet, LSTM, Linear, Sequential) cargado desde archivo o desde la biblioteca de 20 amplis. Sin modelo, la señal pasa limpia. Remuestrea si el modelo usa otra frecuencia.',
     params: [
       { key: 'input', label: 'Entrada', min: -24, max: 24, step: 0.5, unit: ' dB', default: 0 },
       { key: 'level', label: 'Nivel', min: -24, max: 24, step: 0.5, unit: ' dB', default: 0 },
@@ -175,7 +233,7 @@ export const EFFECT_DEFS: Record<EffectType, EffectDef> = {
   },
   ir: {
     name: 'Cabinet IR', category: 'Gabinete IR', color: '#4f5a63',
-    desc: 'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 4096 taps). Carga el IR en el inspector; sin archivo, la señal pasa limpia.',
+    desc: 'Respuesta de impulso .wav real: convolución FIR directa con tu IR (mono, hasta 2048 taps) o elige uno de la biblioteca de 20 amplis. Sin archivo, la señal pasa limpia.',
     params: [
       { key: 'mix', label: 'Mezcla', min: 0, max: 100, step: 1, unit: ' %', default: 100 },
       { key: 'level', label: 'Nivel', min: -24, max: 12, step: 0.5, unit: ' dB', default: 0 },
@@ -245,6 +303,54 @@ export const RIG_PRESETS: RigPreset[] = [
       { type: 'gate' }, { type: 'comp', params: { sustain: 40, level: 65, attack: 8 } },
       { type: 'amp', params: { drive: 38, bass: 55, presence: 60 } }, { type: 'cab' },
       { type: 'reverb', params: { size: 42, damping: 55, mix: 14 } },
+    ],
+  },
+  {
+    name: 'Blues Screamer',
+    nodes: [
+      { type: 'gate' }, { type: 'comp', params: { sustain: 35, level: 62, attack: 15 } },
+      { type: 'ts', params: { gain: 45, tone: 58, level: 65 } },
+      { type: 'amp', params: { drive: 22, bass: 48, presence: 58 } }, { type: 'cab' },
+      { type: 'reverb', params: { size: 48, damping: 45, mix: 18 } },
+    ],
+  },
+  {
+    name: 'Muro de Fuzz',
+    theme: 'grunge',
+    nodes: [
+      { type: 'gate' }, { type: 'muff', params: { gain: 78, tone: 52, level: 58 } },
+      { type: 'amp', params: { drive: 25, bass: 55, presence: 46 } }, { type: 'cab' },
+      { type: 'reverb', params: { size: 55, damping: 40, mix: 20 } },
+    ],
+  },
+  {
+    name: 'RAT de Metal',
+    nodes: [
+      { type: 'gate' }, { type: 'rat', params: { gain: 82, tone: 55, level: 58 } },
+      { type: 'eq', params: { low: 1.5, mid: -2, high: 1.5 } },
+      { type: 'amp', params: { drive: 35, bass: 52, presence: 62 } }, { type: 'cab' },
+      { type: 'delay', params: { time: 340, feedback: 30, mix: 18, tone: 45 } },
+      { type: 'reverb', params: { size: 50, damping: 45, mix: 18 } },
+    ],
+  },
+  {
+    name: 'Swirl Psych',
+    nodes: [
+      { type: 'comp', params: { sustain: 35, level: 62, attack: 12 } },
+      { type: 'phaser', params: { rate: 0.3, depth: 85, feedback: 55, mix: 60 } },
+      { type: 'flanger', params: { rate: 0.18, depth: 50, feedback: 38, mix: 32 } },
+      { type: 'amp', params: { drive: 16, bass: 52, presence: 62 } }, { type: 'cab' },
+      { type: 'delay', params: { time: 480, feedback: 45, mix: 28, tone: 42 } },
+      { type: 'reverb', params: { size: 76, damping: 36, mix: 32 } },
+    ],
+  },
+  {
+    name: 'Trémolo Surf',
+    nodes: [
+      { type: 'comp', params: { sustain: 30, level: 62, attack: 15 } },
+      { type: 'tremolo', params: { rate: 5.2, depth: 65, shape: 12 } },
+      { type: 'amp', params: { drive: 15, bass: 55, presence: 70 } }, { type: 'cab' },
+      { type: 'reverb', params: { size: 78, damping: 32, mix: 32 } },
     ],
   },
 ];

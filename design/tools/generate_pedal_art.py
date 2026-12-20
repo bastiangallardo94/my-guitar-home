@@ -247,10 +247,84 @@ EMBLEMS['bitcrush'] = (INDIGO, f'''
   <path d="M124 31h8M128 27v8" stroke="{YEL}" stroke-width="2.6" stroke-linecap="square"/>
 ''', dict(knob_a=MINT, knob_b=YEL, face='#e9e2d0', seed=59, title='Bitcrusher'))
 
+# --- Tube Screamer: válvula con sobrecarga verde ---
+EMBLEMS['ts'] = (TEAL, f'''
+  <rect x="76" y="34" width="48" height="32" rx="14" fill="{SKY}" stroke="{INK}" stroke-width="3.4"/>
+  <path d="M86 44c4-6 8-6 12 0s8 6 12 0 8-6 12 0" fill="none" stroke="{INK}" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M100 30v-8M88 68v6M112 68v6" stroke="{INK}" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M118 26l8-8M126 18h-7M126 18v7" fill="none" stroke="{ORA}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="84" cy="56" r="2.6" fill="{YEL}"/><circle cx="100" cy="56" r="2.6" fill="{YEL}"/><circle cx="116" cy="56" r="2.6" fill="{YEL}"/>
+''', dict(knob_a=TEAL, knob_b=CREAM, seed=61, title='Tube Screamer'))
+
+# --- Big Muff: muralla de ondas con recorte ---
+EMBLEMS['muff'] = (ORA, f'''
+  <path d="M66 60c6-26 14-26 20 0s14 26 20 0 14-26 20 0" fill="none" stroke="{INK}" stroke-width="9" stroke-linecap="round" transform="translate(2.5 2.5)"/>
+  <path d="M66 60c6-26 14-26 20 0s14 26 20 0 14-26 20 0" fill="none" stroke="{YEL}" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M70 74h60" stroke="{INK}" stroke-width="4" stroke-linecap="round"/>
+  <rect x="78" y="24" width="14" height="8" rx="2" fill="{CREAM}" stroke="{INK}" stroke-width="2.6"/>
+  <rect x="108" y="70" width="14" height="8" rx="2" fill="{SKY}" stroke="{INK}" stroke-width="2.6"/>
+''', dict(knob_a=ORA, knob_b=YEL, seed=67, title='Big Muff'))
+
+# --- RAT: roedor rabioso + dientes de sierra ---
+EMBLEMS['rat'] = (YEL, f'''
+  <path d="M78 38l10 12h24l10-12 8 18c2 12-6 22-30 22s-32-10-30-22Z" fill="{CREAM}" stroke="{INK}" stroke-width="3.2" stroke-linejoin="round"/>
+  <circle cx="88" cy="54" r="3.2" fill="{INK}"/><circle cx="112" cy="54" r="3.2" fill="{INK}"/>
+  <path d="M96 62l4 4 4-4M90 66l-8-2M110 66l8-2" stroke="{INK}" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  <path d="M118 28l10-8M128 20l-6 1M128 20l-1 6" stroke="{RED}" stroke-width="3" stroke-linecap="round"/>
+  <path d="M76 72l4 8 5-7 5 8 5-7 5 8 5-7 5 8 5-7 4 6" fill="none" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round"/>
+''', dict(knob_a=ORA, knob_b=CREAM, seed=71, title='RAT'))
+
+# --- Phaser: círculos de fase desplazados ---
+EMBLEMS['phaser'] = (INDIGO, f'''
+  <circle cx="88" cy="50" r="22" fill="none" stroke="{SKY}" stroke-width="4"/>
+  <circle cx="112" cy="50" r="22" fill="none" stroke="{ORA}" stroke-width="4" stroke-dasharray="12 7"/>
+  <path d="M100 30v40M78 50h44" stroke="{INK}" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="100" cy="30" r="4" fill="{YEL}" stroke="{INK}" stroke-width="2"/>
+  <circle cx="122" cy="68" r="4" fill="{YEL}" stroke="{INK}" stroke-width="2"/>
+''', dict(knob_a=SKY, knob_b=CREAM, seed=73, title='Phaser'))
+
+# --- Flanger: jet plane / alas de barrido ---
+EMBLEMS['flanger'] = (BLU, f'''
+  <path d="M66 60c10-26 24-34 34-34s24 8 34 34c-12-10-22-14-34-14s-22 4-34 14Z" fill="{SKY}" stroke="{INK}" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M100 26v44M84 36l16 34M116 36l-16 34" stroke="{INK}" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M72 70c8 6 18 8 28 8s20-2 28-8" fill="none" stroke="{ORA}" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="100" cy="50" r="4" fill="{YEL}" stroke="{INK}" stroke-width="2"/>
+''', dict(knob_a=SKY, knob_b=YEL, seed=79, title='Flanger'))
+
+# --- Trémolo: pedal de expresión con pulso ---
+EMBLEMS['tremolo'] = (TEAL, f'''
+  <rect x="70" y="34" width="60" height="34" rx="8" fill="{YEL}" stroke="{INK}" stroke-width="3.4"/>
+  <path d="M74 58c4-20 8-20 12 0s8 20 12 0 8-20 12 0 8 16 14 0" fill="none" stroke="{INK}" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="100" cy="51" r="4.6" fill="{ORA}" stroke="{INK}" stroke-width="2.2"/>
+  <path d="M100 68v8m-6-2 6 2 6-2" fill="none" stroke="{INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+''', dict(knob_a=YEL, knob_b=CREAM, seed=83, title='Trémolo'))
+
+# --- Amp NAM: chip neuronal ---
+EMBLEMS['nam'] = (INDIGO, f'''
+  <rect x="78" y="34" width="44" height="36" rx="5" fill="{MINT}" stroke="{INK}" stroke-width="3.2"/>
+  <rect x="86" y="42" width="28" height="20" rx="3" fill="{INDIGO}" stroke="{INK}" stroke-width="2.4"/>
+  <path d="M92 56l5-8 5 6 5-8" fill="none" stroke="{MINT}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 34V25M94 34V25M106 34V25M116 34V25M84 70v9M94 70v9M106 70v9M116 70v9" stroke="{INK}" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="84" cy="23" r="3" fill="{YEL}" stroke="{INK}" stroke-width="1.8"/>
+  <circle cx="116" cy="81" r="3" fill="{YEL}" stroke="{INK}" stroke-width="1.8"/>
+''', dict(knob_a=MINT, knob_b=YEL, face='#e9e2d0', seed=89, title='Amp NAM'))
+
+# --- Cabinet IR: curva de respuesta de impulso ---
+EMBLEMS['ir'] = (INDIGO, f'''
+  <path d="M66 58h66" stroke="{INK}" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+  <path d="M70 58V32l8 26V44l10 14V36l12 22V56l10 2V40l8 18V50l10 8" fill="none" stroke="{INK}" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(2 2)"/>
+  <path d="M70 58V32l8 26V44l10 14V36l12 22V56l10 2V40l8 18V50l10 8" fill="none" stroke="{YEL}" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="84" cy="28" r="3" fill="{ORA}" stroke="{INK}" stroke-width="1.8"/>
+  <circle cx="124" cy="66" r="3" fill="{SKY}" stroke="{INK}" stroke-width="1.8"/>
+''', dict(knob_a=YEL, knob_b=SKY, face='#e9e2d0', seed=97, title='Cabinet IR'))
+
 FACES = {
     'gate': TEAL, 'comp': BLU, 'drive': YEL, 'distortion': ORA, 'eq': CREAM,
     'chorus': BLU, 'delay': YEL, 'reverb': TEAL, 'amp': CREAM, 'cab': INK,
     'fuzz': ORA, 'bitcrush': INDIGO,
+    'ts': TEAL, 'muff': ORA, 'rat': YEL,
+    'phaser': INDIGO, 'flanger': BLU, 'tremolo': TEAL,
+    'nam': INDIGO, 'ir': INDIGO,
 }
 
 for key, (body, emblem, kw) in EMBLEMS.items():

@@ -17,6 +17,7 @@ import {
   toFxSpecs,
 } from '../lib/rig';
 import QuickRigModal from '../components/QuickRigModal';
+import PracticeIcon from '../components/PracticeIcons';
 import {
   STEM_MODELS,
   applyMixPreset,
@@ -55,6 +56,42 @@ interface ViewTrack {
 interface LoopPoint {
   tick: number;
   ms: number;
+}
+
+interface BarBeatInfo {
+  bar: number;
+  barIndex: number;
+  beat: number;
+  beatsInBar: number;
+}
+
+const QUARTER_TICKS = 960;
+
+/** Convierte un tick de alphaTab en compás/tiempo usando los compases maestros. */
+function barBeatForTick(tickValue: number, score: any): BarBeatInfo | null {
+  const bars = score?.masterBars;
+  if (!bars || !bars.length) return null;
+  let start = 0;
+  for (let i = 0; i < bars.length; i += 1) {
+    const mb = bars[i];
+    const num = Math.max(1, Number(mb?.timeSignatureNumerator) || 4);
+    const den = Math.max(1, Number(mb?.timeSignatureDenominator) || 4);
+    const barTicks = num * (4 / den) * QUARTER_TICKS;
+    if (tickValue < start + barTicks || i === bars.length - 1) {
+      const beatTicks = (4 / den) * QUARTER_TICKS;
+      const rel = Math.max(0, tickValue - start);
+      const beat = Math.min(num, Math.floor(rel / Math.max(1, beatTicks)) + 1);
+      const barNum = Number(mb?.barNumber);
+      return {
+        bar: Number.isFinite(barNum) && barNum > 0 ? barNum : i + 1,
+        barIndex: i,
+        beat,
+        beatsInBar: num,
+      };
+    }
+    start += barTicks;
+  }
+  return null;
 }
 
 const EMPTY_STEMS: StemJobStatus = {
@@ -146,6 +183,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
   const [speed, setSpeed] = useState(1);
   const [looping, setLooping] = useState(false);
   const [tick, setTick] = useState(0);
+  const [barBeat, setBarBeat] = useState<BarBeatInfo | null>(null);
   const [loopA, setLoopA] = useState<LoopPoint | null>(null);
   const [loopB, setLoopB] = useState<LoopPoint | null>(null);
   const [tools, setTools] = useState<PracticeToolsSettings>(() => loadPracticeTools());
@@ -619,6 +657,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     setTime(0);
     setDuration(0);
     setTick(0);
+    setBarBeat(null);
     setLoopA(null);
     setLoopB(null);
     setTrackIndex(0);
@@ -786,6 +825,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           const tempo = Number(bar0?.tempoAutomations?.[0]?.value);
           const bpm = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
           transportRef.current = { tick: 0, bpm, wallMs: performance.now() };
+          setBarBeat(barBeatForTick(0, score));
           if (list.length > 0) applySelectedTrack(at, score, 0);
           if (effectiveSource === 'stems') {
             if (stemsInfo) attachExternalHandler(stemsInfo.durationMs);
@@ -811,6 +851,35 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             setLoading(false);
           });
         });
+        // Doble clic en un beat (estilo Songsterr): busca ese beat y reproduce.
+        let lastBeatDown = { at: 0, tick: -1 };
+        at.beatMouseDown.on((beat: any) => {
+          if (cancelled || !beat) return;
+          const tickCache = (at as any).tickCache;
+          const beatTick = Number(
+            tickCache?.getBeatStart?.(beat) ?? beat.absolutePlaybackStart ?? beat.playbackStart ?? 0,
+          );
+          if (!Number.isFinite(beatTick)) return;
+          const now = performance.now();
+          if (now - lastBeatDown.at < 380 && Math.abs(beatTick - lastBeatDown.tick) <= 5) {
+            lastBeatDown = { at: 0, tick: -1 };
+            if (countingInRef.current) cancelCountIn();
+            try {
+              at.tickPosition = beatTick;
+            } catch {
+              /* noop */
+            }
+            if (!atPlayingRef.current) {
+              try {
+                at.playPause();
+              } catch {
+                /* noop */
+              }
+            }
+          } else {
+            lastBeatDown = { at: now, tick: beatTick };
+          }
+        });
         at.playerStateChanged.on((e: any) => {
           const playingState = (alphaTab as any).synth?.PlayerState?.Playing ?? 1;
           const isPlaying = e.state === playingState;
@@ -827,6 +896,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
           const cTick = Number(e.currentTick) || 0;
           setTime(t);
           setTick(cTick);
+          const posInfo = barBeatForTick(cTick, scoreRef.current);
+          if (posInfo) setBarBeat(posInfo);
           if (Number(e.endTime) > 0) setDuration(Number(e.endTime));
           const tempo = Number(e.originalTempo);
           transportRef.current = {
@@ -996,6 +1067,7 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     lastPlayerPosRef.current = -1;
     lastPlayerPlayingRef.current = null;
     setTime(0);
+    setBarBeat(barBeatForTick(0, score));
     const req = ++synthRequestRef.current;
     void (async () => {
       try {
@@ -1194,9 +1266,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       applyLoopRange(loopA, loopB);
       setTime(loopA.ms);
       setTick(loopA.tick);
+      setBarBeat(barBeatForTick(loopA.tick, scoreRef.current));
     } else {
       setTime(0);
       setTick(0);
+      setBarBeat(barBeatForTick(0, scoreRef.current));
     }
     setPlaying(false);
     atPlayingRef.current = false;
@@ -1260,6 +1334,16 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
     } catch {
       /* noop */
     }
+    const targetInfo = barBeatForTick(tickForMs(clamped), scoreRef.current);
+    if (targetInfo) setBarBeat(targetInfo);
+    // Mantén visible la posición actual aunque el seek ocurra en pausa.
+    window.setTimeout(() => {
+      try {
+        apiRef.current?.scrollToCursor?.();
+      } catch {
+        /* noop */
+      }
+    }, 80);
   }
 
   function chooseSource(src: 'stems' | 'tab' | 'youtube') {
@@ -1692,6 +1776,13 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
       if (focusMode) togglePanel('tracks');
       return;
     }
+    if (key === ',' || key === '.') {
+      e.preventDefault();
+      const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
+      const barMs = (60000 / bpm) * (beatsPerBarRef.current || 4);
+      seekToMs(time + (key === '.' ? 1 : -1) * barMs);
+      return;
+    }
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       e.preventDefault();
       const bpm = transportRef.current.bpm > 0 ? transportRef.current.bpm : 120;
@@ -1790,6 +1881,11 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               <div className="seek-wrap">
                 <div className="time-row">
                   <strong>{formatMs(time)}</strong> / {formatMs(duration)}
+                  {barBeat && (
+                    <span className="bar-beat-chip" title={t('Posición actual del cursor')}>
+                      {t('Compás {bar}', { bar: barBeat.bar })} · {t('Tiempo {beat}/{total}', { beat: barBeat.beat, total: barBeat.beatsInBar })}
+                    </span>
+                  )}
                   {alphaMode === 'stems' && <span className="source-tag">{t('Stems · motor nativo')}</span>}
                   {alphaMode === 'tab-native' && <span className="source-tag">{t('Tab · synth nativo')}</span>}
                   {alphaMode === 'youtube' && <span className="source-tag">{t('YouTube · sync tab')}</span>}
@@ -2286,20 +2382,59 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
             <button type="button" className="hud-exit-btn" onClick={() => void toggleFocusMode(false)} title={t('Salir de pantalla completa (Esc)')}>⛶ {t('Salir')}</button>
           </div>
           <div className="floating-fab-rail" role="group" aria-label={t('Paneles flotantes')}>
-            <button type="button" className="floating-fab" onClick={() => setQuickOpen(true)} title={t('Pedalboard')}>
-              <span className="fab-ic" aria-hidden="true">🎛</span>{t('Pedalboard')}
+            <button
+              type="button"
+              className="floating-fab fab-primary"
+              onClick={() => setQuickOpen(true)}
+              title={t('Pedalboard')}
+              aria-label={t('Abrir pedalboard rápido')}
+            >
+              <span className="fab-ic"><PracticeIcon name="pedalboard" /></span>
+              <span className="fab-label">{t('Pedalboard')}</span>
             </button>
-            <button type="button" className={`floating-fab ${activePanel === 'tools' ? 'active' : ''}`} aria-pressed={activePanel === 'tools'} onClick={() => togglePanel('tools')} title={t('Herramientas')}>
-              <span className="fab-ic" aria-hidden="true">🛠</span>{t('Herramientas')}
+            <button
+              type="button"
+              className={`floating-fab ${activePanel === 'tools' ? 'active' : ''}`}
+              aria-pressed={activePanel === 'tools'}
+              aria-expanded={activePanel === 'tools'}
+              onClick={() => togglePanel('tools')}
+              title={t('Herramientas')}
+            >
+              <span className="fab-ic"><PracticeIcon name="tools" /></span>
+              <span className="fab-label">{t('Herramientas')}</span>
             </button>
-            <button type="button" className={`floating-fab ${activePanel === 'mix' ? 'active' : ''}`} aria-pressed={activePanel === 'mix'} onClick={() => togglePanel('mix')} title={t('Mezcla')}>
-              <span className="fab-ic" aria-hidden="true">🎚</span>{t('Mezcla')}
+            <button
+              type="button"
+              className={`floating-fab ${activePanel === 'mix' ? 'active' : ''}`}
+              aria-pressed={activePanel === 'mix'}
+              aria-expanded={activePanel === 'mix'}
+              onClick={() => togglePanel('mix')}
+              title={t('Mezcla')}
+            >
+              <span className="fab-ic"><PracticeIcon name="mix" /></span>
+              <span className="fab-label">{t('Mezcla')}</span>
             </button>
-            <button type="button" className={`floating-fab ${activePanel === 'source' ? 'active' : ''}`} aria-pressed={activePanel === 'source'} onClick={() => togglePanel('source')} title={t('Fuente')}>
-              <span className="fab-ic" aria-hidden="true">♪</span>{t('Fuente')}
+            <button
+              type="button"
+              className={`floating-fab ${activePanel === 'source' ? 'active' : ''}`}
+              aria-pressed={activePanel === 'source'}
+              aria-expanded={activePanel === 'source'}
+              onClick={() => togglePanel('source')}
+              title={t('Fuente')}
+            >
+              <span className="fab-ic"><PracticeIcon name="source" /></span>
+              <span className="fab-label">{t('Fuente')}</span>
             </button>
-            <button type="button" className={`floating-fab ${activePanel === 'shortcuts' ? 'active' : ''}`} aria-pressed={activePanel === 'shortcuts'} onClick={() => togglePanel('shortcuts')} title={t('Atajos')}>
-              <span className="fab-ic" aria-hidden="true">?</span>{t('Atajos')}
+            <button
+              type="button"
+              className={`floating-fab ${activePanel === 'shortcuts' ? 'active' : ''}`}
+              aria-pressed={activePanel === 'shortcuts'}
+              aria-expanded={activePanel === 'shortcuts'}
+              onClick={() => togglePanel('shortcuts')}
+              title={t('Atajos')}
+            >
+              <span className="fab-ic"><PracticeIcon name="shortcuts" /></span>
+              <span className="fab-label">{t('Atajos')}</span>
             </button>
           </div>
         </>
@@ -2380,6 +2515,8 @@ export default function PracticeView({ song, onBack, onOpenRig, onNotify }: Prop
               [']', t('Marcar punto B')],
               ['Backspace', t('Volver al inicio del bucle')],
               ['← / →', t('Mover cursor ±1 beat')],
+              [', / .', t('Mover cursor ±1 compás')],
+              ['Doble clic', t('Reproducir desde ese beat')],
               ['Shift + ←/→', t('Ajustar límite del bucle ±1 beat')],
               ['S', t('Ciclar velocidad (0.5× → 1.25×)')],
               ['+ / −', t('Velocidad ±0.05×')],

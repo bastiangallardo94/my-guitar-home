@@ -20,7 +20,17 @@ export function createSettings(source: PlaybackSource = 'tab', soundFontUrl = ''
     : alphaTab.PlayerMode.EnabledAutomatic;
   settings.player.soundFont = external ? '' : soundFontUrl;
   settings.player.enableCursor = true;
-  settings.player.enableUserInteraction = true;
+  settings.player.enableAnimatedBeatCursor = true;
+  // Click en un beat para buscar; el rango A–B lo gestiona la app para no
+  // chocar con la selección nativa de alphaTab.
+  settings.player.enableSeekToClick = true;
+  settings.player.enablePlaybackRangeSelection = false;
+  settings.player.enableElementHighlighting = true;
+  // Estilo Songsterr: seguir la línea actual y mostrar la siguiente; solo
+  // desplaza cuando el compás activo sale de pantalla.
+  settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
+  settings.player.scrollSpeed = 260;
+  settings.player.scrollOffsetY = 18;
   settings.display.layoutMode = alphaTab.LayoutMode.Page;
   settings.display.scale = 1.15;
   return settings;

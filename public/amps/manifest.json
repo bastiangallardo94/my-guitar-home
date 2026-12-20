@@ -1,0 +1,496 @@
+{
+  "version": 1,
+  "source": {
+    "nam": "https://github.com/pelennor2170/NAM_models",
+    "ir": "https://github.com/Tinkercaster/tonetinkerer/tree/main/assets/irs"
+  },
+  "irs": {
+    "2x12_open": {
+      "id": "2x12_open",
+      "name": "2x12 Open",
+      "desc": "2x12 abierto, brillante y aireado",
+      "file": "ir/2x12_open.wav",
+      "source": "ToneTinkerer (MIT)",
+      "license": "MIT",
+      "sha256": "1bb3e22cfc9f6fc32c90b7c79b40fe31402c4ac2f2bc3258bb577f0e31e3c3a7"
+    },
+    "1x12_vintage": {
+      "id": "1x12_vintage",
+      "name": "1x12 Vintage",
+      "desc": "1x12 vintage, medio y cálido",
+      "file": "ir/1x12_vintage.wav",
+      "source": "ToneTinkerer (MIT)",
+      "license": "MIT",
+      "sha256": "f8f19f4bcfbe1662e5e0212a24797ac7c59625b8e1e6949e1c38d05dc0235834"
+    },
+    "4x12_british": {
+      "id": "4x12_british",
+      "name": "4x12 British",
+      "desc": "4x12 británico tipo Greenback con SM57 (Emerald Pack)",
+      "file": "ir/4x12_british.wav",
+      "source": "Jester Dyne Productions / ToneTinkerer (CC0 1.0)",
+      "license": "CC0-1.0",
+      "sha256": "c1d0a337732ae6407b30055305e3ae579a9231b0a515b27795fb206946ef19fb"
+    },
+    "4x12_closed": {
+      "id": "4x12_closed",
+      "name": "4x12 Closed",
+      "desc": "4x12 cerrado, graves firmes y proyectados",
+      "file": "ir/4x12_closed.wav",
+      "source": "ToneTinkerer (MIT)",
+      "license": "MIT",
+      "sha256": "cc100f9db39673ac02d284065f81fb7f7b132f594b09331e2579ee8094d1fa2e"
+    },
+    "4x12_modern": {
+      "id": "4x12_modern",
+      "name": "4x12 Modern",
+      "desc": "4x12 moderno tipo V30 con condensador (Brutal Pack, IR 9)",
+      "file": "ir/4x12_modern.wav",
+      "source": "Jester Dyne Productions / ToneTinkerer (CC0 1.0)",
+      "license": "CC0-1.0",
+      "sha256": "e15d16bbc727a0a3a5033f1498a23f796ec712cd163ebc70f86bfc0960fe1146"
+    }
+  },
+  "amps": [
+    {
+      "id": "fender-twin-reverb",
+      "name": "Fender Twin Reverb",
+      "style": "Clean americano",
+      "description": "El clean de válvulas más famoso: enormes graves, brillo cristalino y mucho headroom.",
+      "tags": [
+        "clean",
+        "fender",
+        "válvulas"
+      ],
+      "family": "clean",
+      "amp": "nam/fender-twin-reverb.nam",
+      "ampSource": "Tim R Fender TwinVerb Norm Bright.nam",
+      "author": "Tim R",
+      "levelDb": 17.0,
+      "ir": "ir/2x12_open.wav",
+      "irId": "2x12_open",
+      "irName": "2x12 Open",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "6146d1758ddab94c529dba77f1feda8b804051f0e19117086a58db6b73b2e46b"
+    },
+    {
+      "id": "vox-ac15",
+      "name": "Vox AC15 Top Boost",
+      "style": "Chime británico",
+      "description": "El sonido Beatle: campana brillante, medios vivos y crunch de válvulas EL84.",
+      "tags": [
+        "británico",
+        "chime",
+        "válvulas"
+      ],
+      "family": "clean",
+      "amp": "nam/vox-ac15.nam",
+      "ampSource": "Phillipe P VOXAC15-TopBoost.nam",
+      "author": "Phillipe P",
+      "levelDb": 2.5,
+      "ir": "ir/1x12_vintage.wav",
+      "irId": "1x12_vintage",
+      "irName": "1x12 Vintage",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "382d0bb88d1b6ee59aa9413ec5a419df857abe8c3b9f7d269221463d9daa6e14"
+    },
+    {
+      "id": "marshall-jcm900",
+      "name": "Marshall JCM900 50W",
+      "style": "Rock británico",
+      "description": "El caballo de batalla de los 90: crunch apretado y un canal lead con mucho empuje.",
+      "tags": [
+        "británico",
+        "rock",
+        "crunch"
+      ],
+      "family": "crunch",
+      "amp": "nam/marshall-jcm900.nam",
+      "ampSource": "Tim R JCM90050WDualVerbCHAG6.nam",
+      "author": "Tim R",
+      "levelDb": 3.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "84b3da4a17487975d9837bb8f747e6884e3cc797be133a47a1de152d019aa533"
+    },
+    {
+      "id": "marshall-jcm2000",
+      "name": "Marshall JCM2000 DSL",
+      "style": "Crunch británico",
+      "description": "Doble canal clásico de los 2000: crunch mordiente y leads fluidos con medios presentes.",
+      "tags": [
+        "británico",
+        "rock",
+        "crunch"
+      ],
+      "family": "crunch",
+      "amp": "nam/marshall-jcm2000.nam",
+      "ampSource": "Tim R JCM2000 Crunch.nam",
+      "author": "Tim R",
+      "levelDb": -9.0,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "d687c5829ae246a36d573d705bd296e8c26be48385f2948edf2db67f2ba67e87"
+    },
+    {
+      "id": "marshall-jvm410",
+      "name": "Marshall JVM410H",
+      "style": "High gain británico",
+      "description": "La navaja suiza británica: desde crunch hasta high gain moderno con mucha dinámica.",
+      "tags": [
+        "británico",
+        "high gain",
+        "rock"
+      ],
+      "family": "high-gain",
+      "amp": "nam/marshall-jvm410.nam",
+      "ampSource": "Phillipe P JVM-OD1-GR-NoDrive-ESR0,015.nam",
+      "author": "Phillipe P",
+      "levelDb": 3.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "5ab96bf78fdd0edceef4502b9bfce34220c0f859c6e996793da9887a398189e6"
+    },
+    {
+      "id": "peavey-5150",
+      "name": "Peavey 5150 Block Letter",
+      "style": "Metal / hard rock",
+      "description": "El bloque letra de Van Halen: saturación salvaje, palm mutes gigantes y leads cantados.",
+      "tags": [
+        "metal",
+        "high gain",
+        "5150"
+      ],
+      "family": "high-gain",
+      "amp": "nam/peavey-5150.nam",
+      "ampSource": "Helga B 5150 BlockLetter - NoBoost.nam",
+      "author": "Helga B",
+      "levelDb": 6.5,
+      "ir": "ir/4x12_modern.wav",
+      "irId": "4x12_modern",
+      "irName": "4x12 Modern",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "eb5074a3288d214bc446d526c1e636271aec587b0c64009538be037b62e7ab9e"
+    },
+    {
+      "id": "peavey-6505-plus",
+      "name": "Peavey 6505+",
+      "style": "Metal moderno",
+      "description": "La evolución del 5150: distorsión densa de canal rojo para metalcore y metal moderno.",
+      "tags": [
+        "metal",
+        "high gain",
+        "6505"
+      ],
+      "family": "high-gain",
+      "amp": "nam/peavey-6505-plus.nam",
+      "ampSource": "Helga B 6505+ Red ch - NoBoost.nam",
+      "author": "Helga B",
+      "levelDb": 2.0,
+      "ir": "ir/4x12_modern.wav",
+      "irId": "4x12_modern",
+      "irName": "4x12 Modern",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "f389f5fcd4675cb7d8ec5134bea4d080fe12cac57839545a8f226f8f8797379b"
+    },
+    {
+      "id": "evh-5150-iii",
+      "name": "EVH 5150 III (Blue)",
+      "style": "High gain versátil",
+      "description": "Canal azul del 5150 III: gain moderno con más definición y ataque que el original.",
+      "tags": [
+        "metal",
+        "high gain",
+        "evh"
+      ],
+      "family": "high-gain",
+      "amp": "nam/evh-5150-iii.nam",
+      "ampSource": "Helga B III Blue - NoBoost.nam",
+      "author": "Helga B",
+      "levelDb": 4.5,
+      "ir": "ir/4x12_modern.wav",
+      "irId": "4x12_modern",
+      "irName": "4x12 Modern",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "ecf6dd7f0adb31d7fb979e66c5e995991aa7be745d0e73ea658922ee197de56a"
+    },
+    {
+      "id": "mesa-mark-iv",
+      "name": "Mesa/Boogie Mark IV",
+      "style": "Lead americano",
+      "description": "El lead líquido de los 90: medios ricos, compresión de válvula y sustain infinito.",
+      "tags": [
+        "lead",
+        "mesa",
+        "rock"
+      ],
+      "family": "lead",
+      "amp": "nam/mesa-mark-iv.nam",
+      "ampSource": "Roman A LT_MESA_MARKIV_1.nam",
+      "author": "Roman A",
+      "levelDb": -8.5,
+      "ir": "ir/4x12_closed.wav",
+      "irId": "4x12_closed",
+      "irName": "4x12 Closed",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "f4c06c5f01f1af7a6243c4fc2a1480bbed9036295735b99e9d20842b7dd23431"
+    },
+    {
+      "id": "orange-rockerverb",
+      "name": "Orange Rockerverb",
+      "style": "Doom / stoner",
+      "description": "Graves redondos, distorsión fuzzosa y un gruñido que llena cualquier riff lento.",
+      "tags": [
+        "stoner",
+        "doom",
+        "rock"
+      ],
+      "family": "crunch",
+      "amp": "nam/orange-rockerverb.nam",
+      "ampSource": "Tom C Axe FX 2 Orange Rockerverb.nam",
+      "author": "Tom C",
+      "levelDb": -0.5,
+      "ir": "ir/4x12_closed.wav",
+      "irId": "4x12_closed",
+      "irName": "4x12 Closed",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "6334cc2f49cda2bf6d1d1255bbfce30128956bdd2681e0952681e028ea206094"
+    },
+    {
+      "id": "engl-savage",
+      "name": "ENGL Savage",
+      "style": "Metal europeo",
+      "description": "High gain alemán quirúrgico: saturación ajustada, rápidos palm mutes y mucha claridad.",
+      "tags": [
+        "metal",
+        "high gain",
+        "engl"
+      ],
+      "family": "high-gain",
+      "amp": "nam/engl-savage.nam",
+      "ampSource": "Tom C Axe FX 2 Engl Savage.nam",
+      "author": "Tom C",
+      "levelDb": 5.5,
+      "ir": "ir/4x12_modern.wav",
+      "irId": "4x12_modern",
+      "irName": "4x12 Modern",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "d12b4e68e48194fc8c58abfe6ad690c4faaf8dbc46437a386443ee7ccebfad38"
+    },
+    {
+      "id": "friedman-dirty-shirley",
+      "name": "Friedman Dirty Shirley",
+      "style": "Crunch boutique",
+      "description": "Un Fender modificado estilo plexi: crunch cálido y dinámico que limpia con el volumen.",
+      "tags": [
+        "boutique",
+        "crunch",
+        "rock"
+      ],
+      "family": "crunch",
+      "amp": "nam/friedman-dirty-shirley.nam",
+      "ampSource": "Sascha S DirtyShirleyMini_crunch_G6.nam",
+      "author": "Sascha S",
+      "levelDb": -8.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "57272783023a4a1394ebae25737a6bae12f34db1b4566f4979e276516f722f52"
+    },
+    {
+      "id": "laney-gh100s",
+      "name": "Laney GH100S",
+      "style": "Rock de los 90",
+      "description": "El empuje británico de los 90: medios agresivos y crunch que corta en la mezcla.",
+      "tags": [
+        "británico",
+        "rock",
+        "crunch"
+      ],
+      "family": "crunch",
+      "amp": "nam/laney-gh100s.nam",
+      "ampSource": "Phillipe P LaneyGH100S-Hi-MidGain-ESR0,003.nam",
+      "author": "Phillipe P",
+      "levelDb": -6.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "d632665bbd4f5b951b44cc1ce21ec1d7474abcc7fafcbde5507f7965e4025400"
+    },
+    {
+      "id": "jet-city",
+      "name": "Jet City (Soldano)",
+      "style": "Crunch / lead",
+      "description": "Diseño de Mike Soldano asequible: crunch cremoso y leads con sustain fácil de tocar.",
+      "tags": [
+        "rock",
+        "lead",
+        "soldano"
+      ],
+      "family": "crunch",
+      "amp": "nam/jet-city.nam",
+      "ampSource": "Tim R Jet City G6.nam",
+      "author": "Tim R",
+      "levelDb": -1.0,
+      "ir": "ir/4x12_closed.wav",
+      "irId": "4x12_closed",
+      "irName": "4x12 Closed",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "5b892b07166a5a5dcbe617efa42bece7e0176abb0a9fa37f42de62c62aa04428"
+    },
+    {
+      "id": "splawn-pro-mod",
+      "name": "Splawn Pro Mod",
+      "style": "Plexi modificado",
+      "description": "Un Marshall hot-rodded con más gain y ataque: perfecto para hard rock y hair metal.",
+      "tags": [
+        "rock",
+        "high gain",
+        "plexi"
+      ],
+      "family": "high-gain",
+      "amp": "nam/splawn-pro-mod.nam",
+      "ampSource": "Tim R Splawn Pro Mod 1st Gear - G12.nam",
+      "author": "Tim R",
+      "levelDb": -3.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "da04d7506691212518a410c3d24806fa11e43af3c137c05c709884fa015a0f5e"
+    },
+    {
+      "id": "magnatone-super59",
+      "name": "Magnatone Super 59 MKII",
+      "style": "Clean / edge boutique",
+      "description": "Vibrato de época y un clean con cuerpo: el sonido de los 50 con un toque moderno.",
+      "tags": [
+        "clean",
+        "boutique",
+        "vintage"
+      ],
+      "family": "clean",
+      "amp": "nam/magnatone-super59.nam",
+      "ampSource": "Tim R Magnatone Super 59 Mkii Ch1 Norm.nam",
+      "author": "Tim R",
+      "levelDb": 3.0,
+      "ir": "ir/2x12_open.wav",
+      "irId": "2x12_open",
+      "irName": "2x12 Open",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "b2e96a8e94305ebfa7030b6e48497831e22941ce6365b0eb854d2af03d4104f2"
+    },
+    {
+      "id": "sovtek-mig50",
+      "name": "Sovtek MIG-50",
+      "style": "Crunch ruso",
+      "description": "Clon soviético del Bassman: crunch robusto y un clean con mucha personalidad.",
+      "tags": [
+        "crunch",
+        "vintage",
+        "rock"
+      ],
+      "family": "crunch",
+      "amp": "nam/sovtek-mig50.nam",
+      "ampSource": "Mikhail K Sovtek MIG50.nam",
+      "author": "Mikhail K",
+      "levelDb": 2.5,
+      "ir": "ir/2x12_open.wav",
+      "irId": "2x12_open",
+      "irName": "2x12 Open",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "1c2800336a25e31c5a88930e0f093968123f24cae1c54241b4b0b920a6d1574c"
+    },
+    {
+      "id": "ceriatone-king-kong",
+      "name": "Ceriatone King Kong (60s)",
+      "style": "Plexi / Dumble",
+      "description": "El canal 60s del King Kong: crunch tipo plexi con medios dulces y gran respuesta al toque.",
+      "tags": [
+        "boutique",
+        "plexi",
+        "crunch"
+      ],
+      "family": "crunch",
+      "amp": "nam/ceriatone-king-kong.nam",
+      "ampSource": "George B Ceriatone King Kong Channel 1 60s mode.nam",
+      "author": "George B",
+      "levelDb": -0.5,
+      "ir": "ir/4x12_british.wav",
+      "irId": "4x12_british",
+      "irName": "4x12 British",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "e25bd89d99a6eaf1caf05dabaffab5958160cb3dd0fae51035bf0ae18d513e0c"
+    },
+    {
+      "id": "yerasov-meshuggah",
+      "name": "Yerasov Meshuggah",
+      "style": "Metal extremo",
+      "description": "Gain extremo y graves controlados para riffs de metal moderno y djent.",
+      "tags": [
+        "metal",
+        "extremo",
+        "djent"
+      ],
+      "family": "high-gain",
+      "amp": "nam/yerasov-meshuggah.nam",
+      "ampSource": "Roman A YERASOV_MESHUGGAH.nam",
+      "author": "Roman A",
+      "levelDb": -2.5,
+      "ir": "ir/4x12_modern.wav",
+      "irId": "4x12_modern",
+      "irName": "4x12 Modern",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "CC0-1.0",
+      "sha256": "553b93281d347d70dc3ec6d146f76996955154d6eaabf5c700df6a821a7f9a2e"
+    },
+    {
+      "id": "bugera-333",
+      "name": "Bugera 333",
+      "style": "Metal versátil",
+      "description": "Tres canales con mucha ganancia: crunch y lead densos sin perder definición.",
+      "tags": [
+        "metal",
+        "high gain",
+        "versátil"
+      ],
+      "family": "high-gain",
+      "amp": "nam/bugera-333.nam",
+      "ampSource": "Phillipe P Bug333-Lead-NoDrive-ESR0,004.nam",
+      "author": "Phillipe P",
+      "levelDb": 1.0,
+      "ir": "ir/4x12_closed.wav",
+      "irId": "4x12_closed",
+      "irName": "4x12 Closed",
+      "ampLicense": "GPL-3.0",
+      "irLicense": "MIT",
+      "sha256": "ca5fcf74bf271716ff6d02975926e717056585a7918f327a8b306bf7ca6e65a9"
+    }
+  ]
+}
