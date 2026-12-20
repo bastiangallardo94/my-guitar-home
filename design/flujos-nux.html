@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flujos NUX MG-300 MKII · My Guitar Home</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Fraunces";src:url("fonts/fraunces-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap}
+@font-face{font-family:"Anton";src:url("fonts/anton-latin-400-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root{
+  --bg:#efe8da;--surface:#faf6ec;--surface-2:#e9e1d1;--surface-3:#ddd3c1;
+  --border:#d3c8b5;--border-strong:#2a2520;--text:#171411;--text-2:#554d43;--text-3:#62584c;
+  --accent:#f2c230;--accent-soft:#f8e6ab;--accent-text:#6b4900;
+  --teal:#3e6f62;--teal-soft:#d9e8e1;--teal-text:#284f44;
+  --blue:#2f7fa6;--blue-soft:#d6eaf3;--blue-text:#1b5574;
+  --danger:#b02a20;--danger-soft:#f5dbd5;--danger-text:#8c1d15;
+  --hard:#1d1a16;--shadow:3px 3px 0 var(--hard);
+  --font:"Inter",system-ui,sans-serif;--display:"Anton",Impact,sans-serif;--serif:"Fraunces",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--text);font-family:var(--font);line-height:1.55;background:
+  radial-gradient(circle at 12% 6%,rgba(242,194,48,.16),transparent 26rem),
+  radial-gradient(circle at 88% 30%,rgba(62,111,98,.10),transparent 30rem),
+  var(--bg);}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.22;
+  background-image:radial-gradient(rgba(23,20,17,.35) .7px,transparent .8px);background-size:5px 5px}
+a{color:var(--blue-text)}
+a:focus-visible,button:focus-visible{outline:3px solid #1d6a91;outline-offset:3px}
+.skip{position:absolute;left:12px;top:-60px;z-index:10;background:var(--accent);color:var(--text);border:2px solid var(--border-strong);padding:8px 12px;border-radius:8px;font-weight:800;box-shadow:var(--shadow);text-decoration:none}
+.skip:focus{top:12px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 22px;background:var(--surface);border-bottom:2px solid var(--border-strong);box-shadow:0 3px 0 rgba(29,26,22,.08)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--text);font-family:var(--display);font-size:1.2rem;letter-spacing:.02em}
+.brand-mark{width:32px;height:32px;border:2px solid var(--border-strong);border-radius:50%;background:var(--accent);display:grid;place-items:center;box-shadow:2px 2px 0 var(--hard);font-family:var(--font);font-weight:900;font-size:.8rem}
+.topnav{display:flex;gap:4px;flex-wrap:wrap;margin-left:6px}
+.topnav a{padding:6px 10px;border-radius:7px;text-decoration:none;color:var(--text-2);font-size:.78rem;font-weight:700;border:1.5px solid transparent}
+.topnav a:hover{background:var(--surface-2);color:var(--text);border-color:var(--border)}
+.spacer{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--border-strong);background:var(--accent-soft);color:var(--accent-text);font-family:var(--mono);font-size:.64rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.chip.ok{background:var(--teal-soft);color:var(--teal-text);border-color:var(--teal)}
+.chip.pending{background:var(--blue-soft);color:var(--blue-text);border-color:var(--blue)}
+main{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:30px 22px 64px}
+.hero{display:grid;gap:14px;margin-bottom:26px}
+.eyebrow{display:inline-block;align-self:flex-start;font-family:var(--mono);font-size:.62rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;background:var(--accent);color:var(--text);border:1.5px solid var(--border-strong);padding:3px 8px;box-shadow:2px 2px 0 var(--hard);transform:rotate(-1.4deg)}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(2rem,5vw,3.2rem);line-height:.98;letter-spacing:.02em;text-transform:uppercase;margin:0;text-shadow:4px 4px 0 var(--accent)}
+.subtitle{max-width:72ch;margin:0;color:var(--text-2);font-size:1rem}
+.status-row{display:flex;flex-wrap:wrap;gap:8px}
+.toc{display:flex;flex-wrap:wrap;gap:6px;padding:12px;border:1.5px dashed var(--border);border-radius:12px;background:color-mix(in srgb,var(--surface) 72%,transparent)}
+.toc a{font-size:.76rem;font-weight:700;text-decoration:none;padding:5px 9px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2)}
+.toc a:hover{background:var(--accent-soft);color:var(--accent-text)}
+section.flow{margin:26px 0;padding:20px;border:1.5px solid var(--border-strong);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);scroll-margin-top:76px}
+.section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h2{font-family:var(--display);font-weight:400;font-size:1.65rem;letter-spacing:.02em;text-transform:uppercase;margin:0}
+h3{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3);margin:20px 0 8px}
+p{margin:8px 0}
+.lead{color:var(--text-2);max-width:78ch}
+.steps{list-style:none;counter-reset:step;display:grid;gap:8px;margin:12px 0;padding:0}
+.steps li{counter-increment:step;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:.86rem}
+.steps li::before{content:counter(step);display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border-strong);background:var(--accent);font-family:var(--mono);font-weight:800;font-size:.68rem;box-shadow:1.5px 1.5px 0 var(--hard)}
+.steps strong{display:block}
+.steps small{color:var(--text-2);font-size:.78rem}
+.flowmap{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0;padding:12px;border-radius:12px;border:1.5px solid var(--border-strong);background:var(--surface-2);font-family:var(--mono);font-size:.72rem;font-weight:700}
+.flowmap .node{padding:6px 9px;border-radius:7px;border:1.5px solid var(--border-strong);background:var(--surface);box-shadow:2px 2px 0 rgba(29,26,22,.25);white-space:nowrap}
+.flowmap .node.accent{background:var(--accent-soft)}
+.flowmap .node.teal{background:var(--teal-soft)}
+.flowmap .arrow{color:var(--text-3);font-weight:900}
+.note{padding:10px 12px;border-left:4px solid var(--accent);border-radius:6px;background:var(--accent-soft);color:var(--text);font-size:.84rem;margin:12px 0}
+.note.warn{border-color:var(--danger);background:var(--danger-soft);color:var(--danger-text)}
+.note.info{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-text)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{border:1.5px solid var(--border-strong);border-radius:12px;padding:14px 16px;background:var(--surface-2);box-shadow:2px 2px 0 rgba(29,26,22,.16)}
+.card h3{margin-top:0}
+.card ul{margin:8px 0 0;padding-left:20px;font-size:.84rem}
+.card li{margin:4px 0}
+pre{margin:12px 0;padding:12px 14px;border:1.5px solid var(--border-strong);border-radius:10px;background:#1b1917;color:#f3ecdd;overflow:auto;font-family:var(--mono);font-size:.75rem;line-height:1.55}
+code{font-family:var(--mono);font-size:.82em}
+p code,li code,td code{background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:1px 5px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.82rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);background:var(--surface-2)}
+.badge{display:inline-block;font-family:var(--mono);font-size:.6rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1.5px solid var(--border-strong);white-space:nowrap}
+.badge.done{background:var(--teal-soft);color:var(--teal-text);border-color:var(--teal)}
+.badge.pending{background:var(--blue-soft);color:var(--blue-text);border-color:var(--blue)}
+.badge.care{background:var(--accent-soft);color:var(--accent-text)}
+.footlinks{display:flex;gap:10px;flex-wrap:wrap;margin-top:32px}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border:2px solid var(--border-strong);border-radius:9px;background:var(--surface);color:var(--text);font-weight:800;font-size:.82rem;text-decoration:none;box-shadow:2px 2px 0 var(--hard)}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--hard)}
+.btn.primary{background:var(--accent)}
+footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);color:var(--text-3);font-size:.76rem}
+@media (max-width:760px){.grid2{grid-template-columns:minmax(0,1fr)}main{padding:22px 14px 48px}.topbar{padding:9px 14px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="topbar">
+  <a class="brand" href="prototipo.html" aria-label="My Guitar Home, volver al prototipo">
+    <span class="brand-mark" aria-hidden="true">MG</span>
+    <span>My Guitar Home</span>
+  </a>
+  <nav class="topnav" aria-label="Navegación de flujos">
+    <a href="#estado">Estado</a>
+    <a href="#midi">Control MIDI</a>
+    <a href="#presets">Presets y backups</a>
+    <a href="#audio">Audio</a>
+    <a href="#ia">IA offline</a>
+    <a href="#cues">Cues</a>
+    <a href="#recetas">Cómo hacerlo</a>
+  </nav>
+  <span class="spacer"></span>
+  <a class="chip" href="prototipo.html">← Volver al prototipo</a>
+</header>
+
+<main id="contenido">
+  <header class="hero">
+    <span class="eyebrow">Diseño · Integración NUX</span>
+    <h1>Flujos de la pedalera<br>NUX MG-300 MKII</h1>
+    <p class="subtitle">Cómo quedó conectada la pedalera dentro de My Guitar Home: control MIDI por la app, backups y presets con verificación, entrada de audio, generación offline con IA y el camino del control programado.</p>
+    <div class="status-row">
+      <span class="chip ok">● MIDI, presets y UI probados en hardware</span>
+      <span class="chip pending">○ Cues en vivo pendientes de UI/transporte</span>
+      <span class="chip pending">○ Captura Normal de audio pendiente de validar</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="Índice de contenidos">
+    <a href="#estado">1 · Estado actual</a>
+    <a href="#midi">2 · Control MIDI</a>
+    <a href="#presets">3 · Presets, backup y escritura</a>
+    <a href="#audio">4 · Audio y entrada de guitarra</a>
+    <a href="#ia">5 · IA offline</a>
+    <a href="#cues">6 · Cambios programados</a>
+    <a href="#recetas">7 · Recetas paso a paso</a>
+    <a href="#mapa">8 · Mapa técnico</a>
+  </nav>
+
+  <section class="flow" id="estado" aria-labelledby="h-estado">
+    <div class="section-head">
+      <h2 id="h-estado">1 · Estado actual</h2>
+      <span class="badge done">Verificado dic 2026</span>
+    </div>
+    <p class="lead">La app ya es dueña del puerto USB MIDI de la pedalera y puede leer su estado, respaldar todos sus presets, cambiar de preset y escribir un preset con backup previo y verificación byte a byte. La entrada de audio de la NUX ya aparece en el motor CPAL y se puede seleccionar desde la tarjeta.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Lo que ya funciona</h3>
+        <ul>
+          <li>Identidad <code>MG300V2</code>, build, routing (solo lectura), posición y escenas.</li>
+          <li>Backup completo de <strong>72 slots × 3 escenas</strong> desde la app.</li>
+          <li>Cambio de preset por <em>Program Change</em> con consulta de posición.</li>
+          <li>Escritura desde JSON con backup automático del slot, ACK, commit y readback.</li>
+          <li>Tarjeta de control en <strong>Guitarra</strong> y botón para usar la NUX como entrada de audio.</li>
+          <li>Motor puro de cue sheets probado con reloj simulado.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Lo que falta o requiere hardware</h3>
+        <ul>
+          <li>Conectar el <strong>TimelineRunner</strong> al transporte real y a la UI de cues.</li>
+          <li>Probar la captura de audio con <strong>Routing Mode = Normal</strong> (canales, estéreo, latencia).</li>
+          <li>Compensación de latencia de la NUX como entrada y cadena estéreo.</li>
+          <li>Auditoría perilla por perilla del catálogo de modelos.</li>
+          <li>Reamp/inserción externa y captura/render dentro de la app.</li>
+          <li>Acceso MIDI portable con <code>midir</code> en macOS/Windows.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="flow" id="midi" aria-labelledby="h-midi">
+    <div class="section-head">
+      <h2 id="h-midi">2 · Flujo de control MIDI</h2>
+      <span class="badge done">Implementado y probado</span>
+    </div>
+    <p class="lead">La UI nunca habla SysEx directamente: los comandos Tauri envían órdenes al servicio, y un único hilo dueño del puerto ALSA rawmidi serializa lecturas, escrituras y ACKs.</p>
+    <div class="flowmap" aria-label="Flujo de control MIDI">
+      <span class="node accent">Tarjeta NUX (React)</span><span class="arrow">→</span>
+      <span class="node">api.nux* (IPC Tauri)</span><span class="arrow">→</span>
+      <span class="node">NuxService (canal mpsc)</span><span class="arrow">→</span>
+      <span class="node teal">hilo dueño del puerto</span><span class="arrow">→</span>
+      <span class="node">NuxDevice (ALSA rawmidi)</span><span class="arrow">→</span>
+      <span class="node accent">NUX MG-300 MKII</span>
+    </div>
+    <ol class="steps">
+      <li><div><strong>Un solo dueño</strong><small>El hilo <code>mgh-nux</code> es el único que abre y usa el puerto MIDI. Si algo falla, suelta el dispositivo y el siguiente comando lo reabre.</small></div></li>
+      <li><div><strong>Calentamiento automático</strong><small>Antes de un Program Change o escritura se envía/valida la identidad si el puerto recién se abrió, porque el primer mensaje a veces se ignora.</small></div></li>
+      <li><div><strong>Reintentos solo en lecturas</strong><small>Las lecturas reintentan con pausa; las escrituras esperan su ACK (hasta 1,2 s) y nunca se reenvían a ciegas.</small></div></li>
+      <li><div><strong>Espaciado mínimo</strong><small>Se respetan ≥ 60 ms entre mensajes para que la pedalera no descarte CC/escrituras.</small></div></li>
+    </ol>
+    <div class="note warn"><strong>Recurso exclusivo:</strong> mientras My Guitar Home mantenga abierto el puerto, <code>nuxctl.py</code>, capturas o entrenamiento NAM de la skill no pueden abrir el MIDI. Cerrá la app antes de usar los scripts externos.</div>
+  </section>
+
+  <section class="flow" id="presets" aria-labelledby="h-presets">
+    <div class="section-head">
+      <h2 id="h-presets">3 · Flujo de presets, backup y escritura</h2>
+      <span class="badge done">Implementado y probado</span>
+    </div>
+    <h3>Backup y selección</h3>
+    <div class="flowmap" aria-label="Flujo de backup y selección">
+      <span class="node">Respaldar pedalera</span><span class="arrow">→</span>
+      <span class="node">lee 72 × 3 escenas (0B)</span><span class="arrow">→</span>
+      <span class="node">BackupDocument JSON</span><span class="arrow">→</span>
+      <span class="node accent">app_data_dir/nux/backups/</span>
+    </div>
+    <ul>
+      <li>La tarjeta muestra el último backup en disco aunque la pedalera esté desconectada.</li>
+      <li>El backup es compatible con <code>nuxctl.py backup</code> / <code>nuxctl.py restore</code>.</li>
+      <li>Cambiar de preset envía <code>C0 &lt;slot&gt;</code>, espera, consulta la posición con <code>0x15</code> y lee las 3 escenas guardadas para mostrar sus bloques activos.</li>
+    </ul>
+
+    <h3>Escribir un preset desde JSON / IA</h3>
+    <div class="flowmap" aria-label="Flujo de escritura de preset">
+      <span class="node accent">preset.json</span><span class="arrow">→</span>
+      <span class="node">validar PresetSpec</span><span class="arrow">→</span>
+      <span class="node">backup pre-write del slot</span><span class="arrow">→</span>
+      <span class="node">3 frames + commit</span><span class="arrow">→</span>
+      <span class="node teal">ACK + readback byte a byte</span>
+    </div>
+    <ol class="steps">
+      <li><div><strong>Validación</strong><small>Modelo del catálogo, perillas 0–100, cadena como permutación de 10 bloques, nombres ASCII ≤ 16 y 1–3 escenas.</small></div></li>
+      <li><div><strong>Backup previo obligatorio</strong><small>Antes de tocar la pedalera se leen las 3 escenas actuales del slot y se guardan como <code>pre-write-pNNN-….json</code>.</small></div></li>
+      <li><div><strong>Construcción sobre plantilla</strong><small>Se modifican solo los slots indicados; se preservan los bytes desconocidos y los bits de relleno fuera de los slots.</small></div></li>
+      <li><div><strong>Escritura verificada</strong><small>Se envían escena 0, 1 y 2 esperando ACK, luego el commit; se releen las 3 escenas y se comparan byte a byte.</small></div></li>
+    </ol>
+    <div class="note warn"><strong>Provisional:</strong> la prueba real de escritura hecha en hardware fue un <em>no-op</em> (mismos bytes del preset actual). El catálogo de modelos/perillas está marcado <code>verified: false</code> hasta auditarlo perilla por perilla. Hacé cambios reales primero sobre un slot que puedas restaurar.</div>
+    <div class="note info"><strong>Restaurar:</strong> la UI todavía no tiene botón de restaurar. Con la app cerrada se puede usar el backup JSON con <code>nuxctl.py restore ARCHIVO --slot 01B --yes</code>.</div>
+  </section>
+
+  <section class="flow" id="audio" aria-labelledby="h-audio">
+    <div class="section-head">
+      <h2 id="h-audio">4 · Flujo de audio y entrada de guitarra</h2>
+      <span class="badge done">Entrada CPAL visible</span>
+      <span class="badge pending">Captura Normal a validar</span>
+    </div>
+    <p class="lead">La NUX aparece en CPAL como <code>NUX MG-300V2, USB Audio</code> en entradas y salidas. La tarjeta permite seleccionarla como entrada de guitarra de la app; el routing de la pedalera se cambia físicamente, nunca desde la app.</p>
+    <div class="flowmap" aria-label="Flujo de audio con la pedalera como entrada">
+      <span class="node">Guitarra</span><span class="arrow">→</span>
+      <span class="node">entrada física NUX</span><span class="arrow">→</span>
+      <span class="node accent">USB captura ch0/1</span><span class="arrow">→</span>
+      <span class="node">motor CPAL + FX propios</span><span class="arrow">→</span>
+      <span class="node teal">mezcla con stems/MIDI</span><span class="arrow">→</span>
+      <span class="node">salida elegida</span>
+    </div>
+    <ol class="steps">
+      <li><div><strong>En la pedalera</strong><small><code>GLOBAL SETTING → MIC &amp; USB → USB AUDIO → ROUTING MODE = NORMAL</code>. La tarjeta avisa si detecta Reamp.</small></div></li>
+      <li><div><strong>En Guitarra</strong><small>Elegí la salida (Scarlett/auriculares), pulsá <strong>Usar NUX como entrada de audio</strong> y verificá el canal 0.</small></div></li>
+      <li><div><strong>Iniciar motor</strong><small>Salida e entrada deben compartir frecuencia (48 kHz recomendado). El botón de cambiar entrada se deshabilita con el motor activo.</small></div></li>
+    </ol>
+    <div class="note warn"><strong>Limitaciones actuales:</strong> el motor captura un canal mono y aplica la cadena DSP propia; los efectos estéreo de la NUX no se conservan completos. La latencia de la NUX como entrada aún no se midió ni compensa automáticamente. Reamp se reserva para captura/render offline.</div>
+  </section>
+
+  <section class="flow" id="ia" aria-labelledby="h-ia">
+    <div class="section-head">
+      <h2 id="h-ia">5 · IA offline: de la idea al preset</h2>
+      <span class="badge done">Implementado</span>
+    </div>
+    <p class="lead">La IA no decide en tiempo real ni envía MIDI: genera archivos JSON que la app valida y escribe de forma determinista con backup previo.</p>
+    <div class="flowmap" aria-label="Flujo de preset con IA">
+      <span class="node accent">Asistente / IA</span><span class="arrow">→</span>
+      <span class="node">preset.json</span><span class="arrow">→</span>
+      <span class="node">validación offline opcional</span><span class="arrow">→</span>
+      <span class="node">tarjeta NUX</span><span class="arrow">→</span>
+      <span class="node teal">backup + escritura verificada</span>
+    </div>
+<pre aria-label="Ejemplo de preset JSON"><code>{
+  "name": "Chorus 80s",
+  "scenes": [
+    {
+      "name": "Clean Chorus",
+      "blocks": {
+        "AMP": {
+          "model": "Jazz Clean",
+          "enabled": true,
+          "params": { "gain": 35, "master": 45, "bass": 50, "middle": 50, "treble": 55 }
+        },
+        "MOD": {
+          "model": "CE-2",
+          "enabled": true,
+          "params": { "rate": 28, "depth": 55 }
+        }
+      }
+    }
+  ]
+}</code></pre>
+    <p>Validación y vista previa sin pedalera:</p>
+<pre><code>cargo run -p mgh-nux --example nux_offline -- validate-spec chorus.json
+cargo run -p mgh-nux --example nux_offline -- apply backup.json 1 chorus.json</code></pre>
+  </section>
+
+  <section class="flow" id="cues" aria-labelledby="h-cues">
+    <div class="section-head">
+      <h2 id="h-cues">6 · Cambios programados (cues)</h2>
+      <span class="badge pending">Motor puro listo · UI/transporte pendientes</span>
+    </div>
+    <p class="lead">El objetivo es que la app dispare Program Change y CC en tiempos de la canción sin que la IA intervenga en vivo. Hoy existe el compilador y el ejecutor puro, y se puede previsualizar por CLI; falta conectarlo al transporte real de Práctica y a una UI.</p>
+    <div class="flowmap" aria-label="Flujo futuro de cues">
+      <span class="node accent">cue sheet JSON</span><span class="arrow">→</span>
+      <span class="node">compilar PC/CC</span><span class="arrow">→</span>
+      <span class="node">compensación + espaciado ≥60 ms</span><span class="arrow">→</span>
+      <span class="node">TimelineRunner</span><span class="arrow">→</span>
+      <span class="node teal">transporte de la canción</span><span class="arrow">→</span>
+      <span class="node">NuxService MIDI</span>
+    </div>
+    <p>El runner ya contempla pausa, bucle, seek y rearmado. Un cue complejo (muchos cambios juntos) se espacia automáticamente o conviene guardarlo como preset y disparar un solo PC.</p>
+<pre><code>{
+  "version": 1,
+  "songId": "demo",
+  "latencyCompMs": 15,
+  "cues": [
+    { "id": "intro", "at": { "bar": 1, "beat": 1 }, "actions": [ { "type": "program", "slot": 6 } ] },
+    { "id": "verso", "at": { "bar": 9, "beat": 1 }, "actions": [ { "type": "program", "slot": 1 } ] }
+  ]
+}</code></pre>
+<pre><code>cargo run -p mgh-nux --example nux_offline -- cues cues.json --bpm 120</code></pre>
+  </section>
+
+  <section class="flow" id="recetas" aria-labelledby="h-recetas">
+    <div class="section-head">
+      <h2 id="h-recetas">7 · Recetas paso a paso</h2>
+      <span class="badge care">Uso diario</span>
+    </div>
+    <table>
+      <thead><tr><th scope="col">Quiero…</th><th scope="col">Qué hacer</th></tr></thead>
+      <tbody>
+        <tr><td>Verificar conexión</td><td>Abrir <strong>Guitarra → Pedalera NUX</strong> → <strong>Actualizar estado</strong>. Debe mostrar modelo, build, routing y preset.</td></tr>
+        <tr><td>Respaldar todo</td><td>Pulsar <strong>Respaldar pedalera</strong>. Guarda 72 × 3 escenas en <code>app_data_dir/nux/backups/</code>.</td></tr>
+        <tr><td>Cambiar de preset</td><td>Elegir slot en <strong>Preset de la pedalera</strong>; se envía PC y se actualizan las escenas visibles.</td></tr>
+        <tr><td>Escribir un preset de IA</td><td>Guardar el JSON → <strong>Elegir JSON…</strong> → elegir <strong>Slot destino</strong> → <strong>Escribir</strong> → confirmar. Se crea backup previo automático.</td></tr>
+        <tr><td>Usar la NUX como entrada</td><td>Poner routing <strong>Normal</strong> en la pedalera → <strong>Usar NUX como entrada de audio</strong> → <strong>Iniciar audio</strong>.</td></tr>
+        <tr><td>Restaurar un backup</td><td>Cerrar la app y ejecutar <code>nuxctl.py restore BACKUP.json --slot 01B --yes</code>.</td></tr>
+        <tr><td>Captura/reamp/NAM</td><td>Cerrar la app, poner routing <strong>Reamp</strong> y usar los scripts de la skill (recurso exclusivo).</td></tr>
+        <tr><td>Revisar cues offline</td><td><code>cargo run -p mgh-nux --example nux_offline -- cues cues.json --bpm 120</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="flow" id="mapa" aria-labelledby="h-mapa">
+    <div class="section-head">
+      <h2 id="h-mapa">8 · Mapa técnico</h2>
+      <span class="badge care">Referencia</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Backend / datos</h3>
+        <ul>
+          <li><code>crates/nux/src/protocol.rs</code>: SysEx, slots de 7 bits, identidad, routing, posición, PC/CC.</li>
+          <li><code>crates/nux/src/device.rs</code>: ALSA rawmidi, reintentos, ACK, lectura/escritura.</li>
+          <li><code>crates/nux/src/preset.rs</code>: <code>PresetSpec</code>, validación, plantilla y backup compatible.</li>
+          <li><code>crates/nux/src/session.rs</code>: plan de escritura y comparación de readback.</li>
+          <li><code>crates/nux/src/timeline.rs</code>: compilador y <code>TimelineRunner</code>.</li>
+          <li><code>src-tauri/src/nux_service.rs</code>: actor único y comandos de la app.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Frontend</h3>
+        <ul>
+          <li><code>src/components/NuxPedalCard.tsx</code>: tarjeta en Guitarra.</li>
+          <li><code>src/api.ts</code> / <code>src/types.ts</code>: comandos Tauri y tipos.</li>
+          <li><code>src/lib/i18n.tsx</code>: textos es/en.</li>
+          <li><code>scripts/import_nux_library.py</code> y biblioteca NAM local: capturas personales.</li>
+        </ul>
+        <h3>Pruebas</h3>
+        <ul>
+          <li><code>cargo test -p mgh-nux</code> (29 tests offline).</li>
+          <li><code>cargo test -p my-guitar-home --lib</code> (servicio, incluida la prueba real ignorada).</li>
+          <li><code>npm run build</code> (typecheck + Vite).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="footlinks">
+    <a class="btn primary" href="prototipo.html">Abrir prototipo completo</a>
+    <a class="btn" href="practica-enfoque.html">Ver Práctica · Modo Enfoque</a>
+    <a class="btn" href="https://github.com/bastiangallardo94/my-guitar-home/blob/main/docs/13-nux-mg300-integracion.md">Plan técnico en docs/13</a>
+  </div>
+
+  <footer>
+    My Guitar Home · Flujos de diseño de la integración NUX MG-300 MKII. Página estática para revisión; no abre dispositivos de audio ni MIDI. El estado “verificado” corresponde a la implementación Rust y a las pruebas reales de esta unidad (diciembre 2026).
+  </footer>
+</main>
+</body>
+</html>

@@ -4,6 +4,8 @@
 
 `prototipo.html` es un mockup interactivo de alta fidelidad de **My Guitar Home** para validar la dirección visual, la navegación, los temas de pedales, el pedalboard rápido y los flujos antes de escribir la aplicación.
 
+`flujos-nux.html` es la página de revisión de los **flujos finales de integración de la pedalera NUX MG-300 MKII**: control MIDI desde la app, backups/presets con verificación, entrada de audio, generación offline con IA, estado de los cues programados, recetas paso a paso y mapa técnico. Se enlaza desde la vista **Guitarra** del prototipo y desde la cabecera de esta página.
+
 `practica-enfoque.html` es el mockup independiente de **Práctica a pantalla completa (Modo Enfoque)** con controles/atajos estilo Songsterr, cursor visible de compás/beat, chip de compás y tiempo, y **botones flotantes rediseñados** (iconos SVG propios, papel con trama, borde de tinta, sombra dura y cinta) que abren los paneles de pedalboard, herramientas, mezcla, fuente, vista y atajos. Se abre directamente en el navegador; alterna con `F` / botón «Pantalla completa» y se enlaza desde la cabecera de Práctica del prototipo. La especificación está en [`docs/10-practica-enfoque.md`](../docs/10-practica-enfoque.md) y los cambios recientes en [`docs/12-reproductor-songsterr.md`](../docs/12-reproductor-songsterr.md).
 
 - **Cómo abrir localmente:** doble clic o `xdg-open design/prototipo.html` (Chrome/Chromium/Edge/Firefox recientes). No necesita servidor ni instalar nada; las fuentes se cargan desde `design/fonts/`. `index.html` redirige a `prototipo.html` conservando el hash (útil para GitHub Pages).

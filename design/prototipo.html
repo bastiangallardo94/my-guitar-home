@@ -1017,6 +1017,24 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
   .main,.tab-systems{scroll-behavior:auto !important}
 }
 </style>
+<style>
+/* Pedalera NUX: tarjeta de flujos en el prototipo de diseño */
+.nux-flow{border:2px solid var(--border-strong);border-radius:14px;background:var(--surface);box-shadow:3px 3px 0 var(--hard-shadow);padding:16px 18px;display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.nux-flow-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nux-flow-head h2{font-family:var(--font-display);font-weight:400;font-size:1.35rem;letter-spacing:.02em;text-transform:uppercase}
+.nux-flow-head p{margin:2px 0 0;font-size:.78rem;color:var(--text-2);max-width:72ch}
+.nux-flow-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nux-flow-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.nux-flow-box{border:1.5px solid var(--border-strong);border-radius:10px;background:var(--surface-2);padding:10px 12px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.nux-flow-box h3{font-family:var(--font-mono);font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:0}
+.nux-flow-box label{display:flex;flex-direction:column;gap:4px;font-size:.7rem;font-weight:700;color:var(--text-2)}
+.nux-flow-box select,.nux-flow-box .fake-input{border:1.5px solid var(--border-strong);border-radius:7px;background:var(--surface);padding:6px 8px;font-size:.76rem;color:var(--text)}
+.nux-flow-box ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:.72rem}
+.nux-flow-box ul li{padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+.nux-flow-warn{margin:0;font-size:.74rem;color:var(--danger-text);background:var(--danger-soft);border-left:4px solid var(--danger);border-radius:6px;padding:8px 10px}
+.nux-flow-link{font-size:.75rem;font-weight:700;color:var(--accent-text)}
+@media (max-width:760px){.nux-flow-grid{grid-template-columns:minmax(0,1fr)}}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main">Saltar al contenido</a>
@@ -1370,6 +1388,7 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
             <select id="rig-preset" class="select select-sm"></select>
             <button class="btn btn-secondary btn-sm" type="button" id="btn-save-preset">Guardar</button>
             <button class="btn btn-secondary" type="button" id="btn-amp-library"><svg class="ic" aria-hidden="true"><use href="#i-amp"></use></svg>Amplis (20)</button>
+            <a class="btn btn-secondary btn-sm" href="flujos-nux.html"><svg class="ic" aria-hidden="true"><use href="#i-info"></use></svg>Flujos NUX</a>
             <button class="btn btn-primary" type="button" id="btn-add-effect"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>Añadir efecto</button>
           </div>
         </header>
@@ -1382,6 +1401,56 @@ dialog.dialog.dialog-lg{inline-size:min(980px, calc(100vw - 32px))}
           <div class="device-item"><span class="k">CPU del motor</span><span class="v mono" id="rig-cpu">12 %</span></div>
           <button class="btn btn-secondary btn-sm" type="button" id="btn-rig-devices">Cambiar dispositivo</button>
         </div>
+
+        <section class="nux-flow" aria-labelledby="nux-flow-title">
+          <div class="nux-flow-head">
+            <div>
+              <span class="eyebrow">Integración USB MIDI</span>
+              <h2 id="nux-flow-title">Pedalera NUX MG-300 MKII</h2>
+              <p>Tarjeta real de la app: estado, backup verificado, cambio de preset por slot, escenas activas y escritura de presets JSON/IA con backup previo automático.</p>
+            </div>
+            <span class="status-chip"><span class="dot" aria-hidden="true"></span>● Conectada · Reamp</span>
+          </div>
+          <p class="nux-flow-warn"><strong>Routing actual: Reamp.</strong> Para tocar con la pedalera como entrada de la app: GLOBAL SETTING → MIC &amp; USB → USB AUDIO → ROUTING MODE = NORMAL. La app no cambia el routing; solo lo lee y avisa.</p>
+          <div class="nux-flow-actions">
+            <button class="btn btn-secondary btn-sm" type="button" disabled title="Demostración estática del prototipo">Actualizar estado</button>
+            <button class="btn btn-secondary btn-sm" type="button" disabled title="Demostración estática del prototipo">Respaldar pedalera</button>
+            <button class="btn btn-secondary btn-sm" type="button" disabled title="Demostración estática del prototipo">Usar NUX como entrada de audio</button>
+            <a class="nux-flow-link" href="flujos-nux.html">Ver flujos completos, seguridad y recetas →</a>
+          </div>
+          <div class="nux-flow-grid">
+            <div class="nux-flow-box">
+              <h3>Preset de la pedalera</h3>
+              <label>Slot
+                <select aria-label="Preset de ejemplo de la pedalera NUX (demostración estática)">
+                  <option>01A · Bart at the moon</option>
+                  <option>01B · Enter Sandman</option>
+                  <option selected>02C · bypass</option>
+                </select>
+              </label>
+              <h3>Escenas del preset cargado</h3>
+              <ul>
+                <li><strong>Escena 1</strong> · AMP Jazz Clean · MOD CE-2 · RVB Hall · IR JZ120</li>
+                <li><strong>Escena 2</strong> · CMP K Comp · EFX T Scream · AMP Dual Rect · IR AMP SV212</li>
+                <li><strong>Escena 3</strong> · AMP Jazz Clean · MOD CE-2 · RVB Hall</li>
+              </ul>
+            </div>
+            <div class="nux-flow-box">
+              <h3>Preset desde JSON / IA</h3>
+              <span class="fake-input">chorus-80s.json · Clean Chorus · 1 escena</span>
+              <label>Slot destino
+                <select aria-label="Slot destino de ejemplo (demostración estática)">
+                  <option>07A · Joko Gainz</option>
+                  <option selected>02C · bypass</option>
+                </select>
+              </label>
+              <div class="nux-flow-actions">
+                <button class="btn btn-primary btn-sm" type="button" disabled title="Demostración estática del prototipo">Escribir en 02C</button>
+              </div>
+              <p class="hint" style="margin:0">La app valida el JSON, guarda <code>pre-write-p002-….json</code>, envía 3 escenas + commit y verifica byte a byte. En el prototipo son controles estáticos.</p>
+            </div>
+          </div>
+        </section>
 
         <div class="rig-grid">
           <div class="card board-card">
