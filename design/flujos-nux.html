@@ -120,8 +120,7 @@ footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);co
     <h1>Flujos de la pedalera<br>NUX MG-300 MKII</h1>
     <p class="subtitle">Cómo quedó conectada la pedalera dentro de My Guitar Home: control MIDI por la app, backups y presets con verificación, entrada de audio, generación offline con IA y el camino del control programado.</p>
     <div class="status-row">
-      <span class="chip ok">● MIDI, presets y UI probados en hardware</span>
-      <span class="chip pending">○ Cues en vivo pendientes de UI/transporte</span>
+      <span class="chip ok">● MIDI, presets, restore y cues en vivo probados</span>
       <span class="chip pending">○ Captura Normal de audio pendiente de validar</span>
     </div>
   </header>
@@ -151,16 +150,17 @@ footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);co
           <li>Backup completo de <strong>72 slots × 3 escenas</strong> desde la app.</li>
           <li>Cambio de preset por <em>Program Change</em> con consulta de posición.</li>
           <li>Escritura desde JSON con backup automático del slot, ACK, commit y readback.</li>
+          <li>Restauración de un slot desde el último backup, con backup previo y verificación.</li>
           <li>Tarjeta de control en <strong>Guitarra</strong> y botón para usar la NUX como entrada de audio.</li>
-          <li>Motor puro de cue sheets probado con reloj simulado.</li>
+          <li>Cue sheets armados desde la UI y disparados contra el transporte de la app (pausa, bucle, seek).</li>
         </ul>
       </div>
       <div class="card">
         <h3>Lo que falta o requiere hardware</h3>
         <ul>
-          <li>Conectar el <strong>TimelineRunner</strong> al transporte real y a la UI de cues.</li>
           <li>Probar la captura de audio con <strong>Routing Mode = Normal</strong> (canales, estéreo, latencia).</li>
           <li>Compensación de latencia de la NUX como entrada y cadena estéreo.</li>
+          <li>Persistencia de cue sheets/asignación por canción y prueba audible de un cue completo.</li>
           <li>Auditoría perilla por perilla del catálogo de modelos.</li>
           <li>Reamp/inserción externa y captura/render dentro de la app.</li>
           <li>Acceso MIDI portable con <code>midir</code> en macOS/Windows.</li>
@@ -225,7 +225,7 @@ footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);co
       <li><div><strong>Escritura verificada</strong><small>Se envían escena 0, 1 y 2 esperando ACK, luego el commit; se releen las 3 escenas y se comparan byte a byte.</small></div></li>
     </ol>
     <div class="note warn"><strong>Provisional:</strong> la prueba real de escritura hecha en hardware fue un <em>no-op</em> (mismos bytes del preset actual). El catálogo de modelos/perillas está marcado <code>verified: false</code> hasta auditarlo perilla por perilla. Hacé cambios reales primero sobre un slot que puedas restaurar.</div>
-    <div class="note info"><strong>Restaurar:</strong> la UI todavía no tiene botón de restaurar. Con la app cerrada se puede usar el backup JSON con <code>nuxctl.py restore ARCHIVO --slot 01B --yes</code>.</div>
+    <div class="note info"><strong>Restaurar:</strong> en la tarjeta se elige el slot y se pulsa <strong>Restaurar backup en NNx</strong>: la app guarda antes el estado actual del slot (<code>pre-restore-pNNN-….json</code>), escribe las 3 escenas del último backup con commit y verifica por readback. Probar siempre sobre un slot que puedas recuperar.</div>
   </section>
 
   <section class="flow" id="audio" aria-labelledby="h-audio">
@@ -292,10 +292,10 @@ cargo run -p mgh-nux --example nux_offline -- apply backup.json 1 chorus.json</c
   <section class="flow" id="cues" aria-labelledby="h-cues">
     <div class="section-head">
       <h2 id="h-cues">6 · Cambios programados (cues)</h2>
-      <span class="badge pending">Motor puro listo · UI/transporte pendientes</span>
+      <span class="badge done">Armado + runner en vivo implementados</span>
     </div>
-    <p class="lead">El objetivo es que la app dispare Program Change y CC en tiempos de la canción sin que la IA intervenga en vivo. Hoy existe el compilador y el ejecutor puro, y se puede previsualizar por CLI; falta conectarlo al transporte real de Práctica y a una UI.</p>
-    <div class="flowmap" aria-label="Flujo futuro de cues">
+    <p class="lead">El hilo del servicio consulta la posición del transporte cada ~10 ms; el <code>TimelineRunner</code> dispara Program Change y CC en los tiempos del cue sheet. La IA solo genera el JSON; no interviene en vivo. Los cues se arman desde la tarjeta de Guitarra y quedan activos aunque se cambie de vista a Práctica.</p>
+    <div class="flowmap" aria-label="Flujo en vivo de cues">
       <span class="node accent">cue sheet JSON</span><span class="arrow">→</span>
       <span class="node">compilar PC/CC</span><span class="arrow">→</span>
       <span class="node">compensación + espaciado ≥60 ms</span><span class="arrow">→</span>
@@ -303,7 +303,7 @@ cargo run -p mgh-nux --example nux_offline -- apply backup.json 1 chorus.json</c
       <span class="node teal">transporte de la canción</span><span class="arrow">→</span>
       <span class="node">NuxService MIDI</span>
     </div>
-    <p>El runner ya contempla pausa, bucle, seek y rearmado. Un cue complejo (muchos cambios juntos) se espacia automáticamente o conviene guardarlo como preset y disparar un solo PC.</p>
+    <p>El runner contempla pausa, bucle, seek y rearmado; si un salto hacia adelante supera 250 ms, recoloca el cursor para no disparar cues viejos. Un cue complejo (muchos cambios juntos) se espacia automáticamente o conviene guardarlo como preset y disparar un solo PC. Falta persistir los cues por canción y validar un cambio audible de extremo a extremo.</p>
 <pre><code>{
   "version": 1,
   "songId": "demo",
@@ -328,8 +328,9 @@ cargo run -p mgh-nux --example nux_offline -- apply backup.json 1 chorus.json</c
         <tr><td>Respaldar todo</td><td>Pulsar <strong>Respaldar pedalera</strong>. Guarda 72 × 3 escenas en <code>app_data_dir/nux/backups/</code>.</td></tr>
         <tr><td>Cambiar de preset</td><td>Elegir slot en <strong>Preset de la pedalera</strong>; se envía PC y se actualizan las escenas visibles.</td></tr>
         <tr><td>Escribir un preset de IA</td><td>Guardar el JSON → <strong>Elegir JSON…</strong> → elegir <strong>Slot destino</strong> → <strong>Escribir</strong> → confirmar. Se crea backup previo automático.</td></tr>
+        <tr><td>Restaurar un slot</td><td>Elegir <strong>Slot destino</strong> → <strong>Restaurar backup en NNx</strong> → confirmar. Se respalda antes el estado actual.</td></tr>
+        <tr><td>Programar cambios</td><td>Guardar el cue sheet → <strong>Elegir cues JSON…</strong>, fijar BPM/compás → <strong>Activar cues</strong> → reproducir la canción en Práctica. <strong>Detener cues</strong> al terminar.</td></tr>
         <tr><td>Usar la NUX como entrada</td><td>Poner routing <strong>Normal</strong> en la pedalera → <strong>Usar NUX como entrada de audio</strong> → <strong>Iniciar audio</strong>.</td></tr>
-        <tr><td>Restaurar un backup</td><td>Cerrar la app y ejecutar <code>nuxctl.py restore BACKUP.json --slot 01B --yes</code>.</td></tr>
         <tr><td>Captura/reamp/NAM</td><td>Cerrar la app, poner routing <strong>Reamp</strong> y usar los scripts de la skill (recurso exclusivo).</td></tr>
         <tr><td>Revisar cues offline</td><td><code>cargo run -p mgh-nux --example nux_offline -- cues cues.json --bpm 120</code>.</td></tr>
       </tbody>
