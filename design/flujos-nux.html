@@ -224,7 +224,7 @@ footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);co
       <li><div><strong>Construcción sobre plantilla</strong><small>Se modifican solo los slots indicados; se preservan los bytes desconocidos y los bits de relleno fuera de los slots.</small></div></li>
       <li><div><strong>Escritura verificada</strong><small>Se envían escena 0, 1 y 2 esperando ACK, luego el commit; se releen las 3 escenas y se comparan byte a byte.</small></div></li>
     </ol>
-    <div class="note warn"><strong>Provisional:</strong> la prueba real de escritura hecha en hardware fue un <em>no-op</em> (mismos bytes del preset actual). El catálogo de modelos/perillas está marcado <code>verified: false</code> hasta auditarlo perilla por perilla. Hacé cambios reales primero sobre un slot que puedas restaurar.</div>
+    <div class="note warn"><strong>Notas:</strong> ya se probó una escritura real con cambios de modelo y perillas en <code>04D</code> (<code>bastianecke</code>: AMP Twin Rvb + MOD Classic Chorus). El catálogo de la app está sincronizado con el catálogo real de la MKII desde QuickTone (30 AMP, 14 EFX, 14 MOD, 7 DLY, 5 RVB, 37 IR, etc.); los parámetros finos de IR y modelos no usados en el piloto conviene ajustarlos por oído. Hacé cambios siempre con backup (la app lo guarda automático).</div>
     <div class="note info"><strong>Restaurar:</strong> en la tarjeta se elige el slot y se pulsa <strong>Restaurar backup en NNx</strong>: la app guarda antes el estado actual del slot (<code>pre-restore-pNNN-….json</code>), escribe las 3 escenas del último backup con commit y verifica por readback. Probar siempre sobre un slot que puedas recuperar.</div>
   </section>
 
@@ -271,12 +271,12 @@ footer{margin-top:30px;padding-top:16px;border-top:1.5px dashed var(--border);co
       "name": "Clean Chorus",
       "blocks": {
         "AMP": {
-          "model": "Jazz Clean",
+          "model": "TWIN RVB",
           "enabled": true,
-          "params": { "gain": 35, "master": 45, "bass": 50, "middle": 50, "treble": 55 }
+          "params": { "gain": 45, "level": 70, "bass": 50, "middle": 50, "treble": 55 }
         },
         "MOD": {
-          "model": "CE-2",
+          "model": "CLASSIC CHORUS",
           "enabled": true,
           "params": { "rate": 28, "depth": 55 }
         }
@@ -327,6 +327,7 @@ cargo run -p mgh-nux --example nux_offline -- apply backup.json 1 chorus.json</c
         <tr><td>Verificar conexión</td><td>Abrir <strong>Guitarra → Pedalera NUX</strong> → <strong>Actualizar estado</strong>. Debe mostrar modelo, build, routing y preset.</td></tr>
         <tr><td>Respaldar todo</td><td>Pulsar <strong>Respaldar pedalera</strong>. Guarda 72 × 3 escenas en <code>app_data_dir/nux/backups/</code>.</td></tr>
         <tr><td>Cambiar de preset</td><td>Elegir slot en <strong>Preset de la pedalera</strong>; se envía PC y se actualizan las escenas visibles.</td></tr>
+        <tr><td>Editar un preset</td><td>Seleccionar el slot → <strong>Editar preset</strong>: cambiar nombre, escenas, activar/desactivar bloques, modelo, perillas y orden de cadena → <strong>Guardar en NNx</strong>.</td></tr>
         <tr><td>Escribir un preset de IA</td><td>Guardar el JSON → <strong>Elegir JSON…</strong> → elegir <strong>Slot destino</strong> → <strong>Escribir</strong> → confirmar. Se crea backup previo automático.</td></tr>
         <tr><td>Restaurar un slot</td><td>Elegir <strong>Slot destino</strong> → <strong>Restaurar backup en NNx</strong> → confirmar. Se respalda antes el estado actual.</td></tr>
         <tr><td>Programar cambios</td><td>Guardar el cue sheet → <strong>Elegir cues JSON…</strong>, fijar BPM/compás → <strong>Activar cues</strong> → reproducir la canción en Práctica. <strong>Detener cues</strong> al terminar.</td></tr>
